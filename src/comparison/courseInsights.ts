@@ -1,0 +1,205 @@
+/**
+ * Comparação de cursos para candidatos: os três blocos que a página mostra
+ * (informações do curso, mercado de trabalho e perfil do estudante).
+ *
+ * Duração, tipo de formação e modalidades vêm sempre do catálogo (são fatos do curso).
+ * O resto vem da IA (servidor, /api/comparar); sem IA, o catálogo preenche o que tem
+ * e o que não tem vira "confirme com um consultor".
+ *
+ * Arquivo puro: usado pelo servidor (prompt, schema, validação) e pela página (tipos).
+ */
+import type { Course, QuizAreaKey } from '../types/course';
+
+export interface CourseInsight {
+  courseId: string;
+  // 1. Informações sobre o curso
+  duracao: string;
+  tipoFormacao: string;
+  modalidades: string[];
+  estagioObrigatorio: string;
+  // 2. Mercado de trabalho
+  areasAtuacao: string[];
+  cargos: string[];
+  mediaSalarial: string;
+  faixaSalarialInicial: string;
+  trabalhoRemoto: string;
+  setoresEmpresas: string[];
+  // 3. Perfil do estudante
+  perfilProfissional: string;
+  afinidade: string[];
+  conhecimentos: string[];
+}
+
+export interface CourseComparisonResponse {
+  /** "ai" quando a IA preencheu os campos; "catalog" quando é só o catálogo. */
+  source: 'ai' | 'catalog';
+  courses: [CourseInsight, CourseInsight];
+}
+
+export const CONSULT_TEXT = 'Confirme com um consultor';
+
+/** Campos que a IA preenche (os demais vêm do catálogo). */
+export type AiInsightFields = Omit<CourseInsight, 'courseId' | 'duracao' | 'tipoFormacao' | 'modalidades'>;
+
+const AFFINITY_BY_AREA: Record<QuizAreaKey, string> = {
+  gestao_negocios: 'Humanas',
+  tecnologia_inovacao: 'Tecnologia',
+  saude_bem_estar: 'Biológicas',
+  comunicacao_criatividade: 'Humanas',
+  educacao: 'Humanas',
+  engenharia_industria: 'Exatas',
+  financas_economia: 'Exatas',
+  direito_sociedade: 'Humanas',
+  meio_ambiente_sustentabilidade: 'Biológicas',
+};
+
+export function catalogAffinity(course: Course): string[] {
+  return [...new Set(course.quizAreaKeys.map((k) => AFFINITY_BY_AREA[k]).filter(Boolean))];
+}
+
+/** Fatos do curso, sempre do catálogo. */
+function courseFacts(course: Course) {
+  return {
+    courseId: course.id,
+    duracao: course.durationLabel,
+    tipoFormacao: course.degreeType,
+    modalidades: [...course.modalities],
+  };
+}
+
+/** Comparação só com o catálogo (sem IA ou quando a IA falha). */
+export function catalogInsight(course: Course): CourseInsight {
+  return {
+    ...courseFacts(course),
+    estagioObrigatorio: CONSULT_TEXT,
+    areasAtuacao: course.workAreas,
+    cargos: course.careerPossibilities,
+    mediaSalarial: CONSULT_TEXT,
+    faixaSalarialInicial: CONSULT_TEXT,
+    trabalhoRemoto: CONSULT_TEXT,
+    setoresEmpresas: [CONSULT_TEXT],
+    perfilProfissional: course.idealStudentProfile,
+    afinidade: catalogAffinity(course),
+    conhecimentos: [...course.competencies, ...course.subjects],
+  };
+}
+
+const AFFINITY_OPTIONS = ['Exatas', 'Humanas', 'Biológicas', 'Tecnologia'];
+
+const STRING = { type: 'string' };
+const STRING_LIST = { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 6 };
+
+const COURSE_SCHEMA = {
+  type: 'object',
+  properties: {
+    estagioObrigatorio: STRING,
+    areasAtuacao: STRING_LIST,
+    cargos: STRING_LIST,
+    mediaSalarial: STRING,
+    faixaSalarialInicial: STRING,
+    trabalhoRemoto: STRING,
+    setoresEmpresas: STRING_LIST,
+    perfilProfissional: STRING,
+    afinidade: {
+      type: 'array',
+      items: { type: 'string', enum: AFFINITY_OPTIONS },
+      minItems: 1,
+      maxItems: 4,
+    },
+    conhecimentos: STRING_LIST,
+  },
+  required: [
+    'estagioObrigatorio',
+    'areasAtuacao',
+    'cargos',
+    'mediaSalarial',
+    'faixaSalarialInicial',
+    'trabalhoRemoto',
+    'setoresEmpresas',
+    'perfilProfissional',
+    'afinidade',
+    'conhecimentos',
+  ],
+};
+
+/** JSON Schema da resposta da IA: um objeto por curso, na ordem pedida. */
+export const AI_RESPONSE_SCHEMA = {
+  type: 'object',
+  properties: { cursoA: COURSE_SCHEMA, cursoB: COURSE_SCHEMA },
+  required: ['cursoA', 'cursoB'],
+};
+
+function describeCourse(course: Course): string {
+  return [
+    `Nome: ${course.name}`,
+    `Tipo de formação: ${course.degreeType}`,
+    `Duração: ${course.durationLabel}`,
+    `Modalidades: ${course.modalities.join(', ')}`,
+    `Área: ${course.knowledgeArea}`,
+    `Descrição: ${course.description}`,
+    `Disciplinas de exemplo: ${course.subjects.join('; ')}`,
+    `Competências: ${course.competencies.join('; ')}`,
+  ].join('\n');
+}
+
+export function buildComparisonPrompt(courseA: Course, courseB: Course): string {
+  return `Você ajuda candidatos (futuros alunos) a escolher uma graduação EAD da Cruzeiro do Sul Virtual.
+Escreva para o candidato, em português do Brasil, com linguagem clara, acolhedora e objetiva.
+Não escreva para vendedores ou consultores: nada de objeções, abordagem comercial, argumentos de venda ou frases de efeito.
+Seja realista sobre o mercado de trabalho brasileiro e não prometa empregabilidade nem salários.
+
+Para cada curso, preencha:
+- estagioObrigatorio: se o estágio supervisionado costuma ser obrigatório nesse tipo de graduação no Brasil, em uma frase curta (ex.: "Sim, estágio supervisionado obrigatório, conforme as diretrizes do curso."). Se não for possível afirmar, diga que depende da matriz curricular.
+- areasAtuacao: principais áreas de atuação (3 a 5 itens curtos).
+- cargos: cargos que o profissional pode ocupar (3 a 5 itens curtos).
+- mediaSalarial: média salarial aproximada no Brasil, em reais, como faixa (ex.: "R$ 4.000 a R$ 7.000 por mês").
+- faixaSalarialInicial: faixa salarial em início de carreira, em reais (ex.: "R$ 2.500 a R$ 3.800 por mês").
+- trabalhoRemoto: possibilidade de trabalhar remotamente, em uma frase curta (alta, média ou baixa, e por quê).
+- setoresEmpresas: setores e tipos de empresas que contratam (3 a 5 itens curtos).
+- perfilProfissional: perfil profissional mais relacionado ao curso, em uma ou duas frases dirigidas ao candidato.
+- afinidade: com quais grandes áreas o curso tem mais afinidade (Exatas, Humanas, Biológicas, Tecnologia).
+- conhecimentos: conhecimentos que serão desenvolvidos durante a graduação (4 a 6 itens curtos).
+
+Itens de lista: curtos, sem ponto final. Valores salariais são estimativas de mercado.
+
+Curso A:
+${describeCourse(courseA)}
+
+Curso B:
+${describeCourse(courseB)}`;
+}
+
+function cleanText(value: unknown, fallback: string, max = 400): string {
+  if (typeof value !== 'string') return fallback;
+  const text = value.replace(/\s+/g, ' ').trim();
+  return text ? text.slice(0, max) : fallback;
+}
+
+function cleanList(value: unknown, fallback: string[], maxItems = 6): string[] {
+  if (!Array.isArray(value)) return fallback;
+  const items = value
+    .map((v) => cleanText(v, '', 160))
+    .filter(Boolean)
+    .slice(0, maxItems);
+  return items.length > 0 ? items : fallback;
+}
+
+/** Junta os fatos do catálogo com o que a IA devolveu; campo inválido cai no catálogo. */
+export function mergeAiInsight(course: Course, ai: unknown): CourseInsight {
+  const base = catalogInsight(course);
+  const a = (ai && typeof ai === 'object' ? ai : {}) as Record<string, unknown>;
+  const afinidade = cleanList(a.afinidade, base.afinidade, 4).filter((x) => AFFINITY_OPTIONS.includes(x));
+  return {
+    ...courseFacts(course),
+    estagioObrigatorio: cleanText(a.estagioObrigatorio, base.estagioObrigatorio),
+    areasAtuacao: cleanList(a.areasAtuacao, base.areasAtuacao),
+    cargos: cleanList(a.cargos, base.cargos),
+    mediaSalarial: cleanText(a.mediaSalarial, base.mediaSalarial, 160),
+    faixaSalarialInicial: cleanText(a.faixaSalarialInicial, base.faixaSalarialInicial, 160),
+    trabalhoRemoto: cleanText(a.trabalhoRemoto, base.trabalhoRemoto),
+    setoresEmpresas: cleanList(a.setoresEmpresas, base.setoresEmpresas),
+    perfilProfissional: cleanText(a.perfilProfissional, base.perfilProfissional, 600),
+    afinidade: afinidade.length > 0 ? afinidade : base.afinidade,
+    conhecimentos: cleanList(a.conhecimentos, base.conhecimentos),
+  };
+}

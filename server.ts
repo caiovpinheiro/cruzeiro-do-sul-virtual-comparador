@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { COURSES_CATALOG } from './src/data/courses.ts';
+import { compareCourses } from './server/courseComparison.ts';
 
 dotenv.config();
 
@@ -22,9 +23,6 @@ interface StoredLead {
 }
 
 const recentLeadsBuffer: StoredLead[] = [];
-
-// Mesmo webhook usado pela tela Comparar Cursos do painel (static/eduit/index.js).
-const DEFAULT_COMPARE_WEBHOOK_URL = 'https://n8n-new-n8n.ca31ey.easypanel.host/webhook/aiduit';
 
 function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -117,64 +115,18 @@ async function createServer() {
     });
   });
 
-  // Comparação por IA: mesma lógica da tela Comparar Cursos do painel (static/eduit),
-  // que manda os dois cursos para o webhook do n8n e recebe análises, tabela e conclusão em markdown.
-  const compareWebhookUrl = () => {
-    const url = process.env.COMPARE_WEBHOOK_URL?.trim() || DEFAULT_COMPARE_WEBHOOK_URL;
-    return isAllowedExternalUrl(url) ? url : '';
-  };
-
+  // Comparação para candidatos: fatos do catálogo + mercado e perfil gerados pela IA (Gemini).
+  // Sem GEMINI_API_KEY ou com falha da IA, responde só com o catálogo (a página nunca quebra).
   app.post('/api/comparar', async (req, res) => {
-    const curso1 = typeof req.body?.curso1 === 'string' ? req.body.curso1.trim() : '';
-    const curso2 = typeof req.body?.curso2 === 'string' ? req.body.curso2.trim() : '';
-    if (!curso1 || !curso2 || curso1.length > 120 || curso2.length > 120) {
-      return res.status(400).json({ error: 'Informe os dois cursos para comparar.' });
+    const idA = typeof req.body?.cursoA === 'string' ? req.body.cursoA.trim() : '';
+    const idB = typeof req.body?.cursoB === 'string' ? req.body.cursoB.trim() : '';
+    const courseA = COURSES_CATALOG.find((c) => c.id === idA);
+    const courseB = COURSES_CATALOG.find((c) => c.id === idB);
+    if (!courseA || !courseB || courseA.id === courseB.id) {
+      return res.status(400).json({ error: 'Escolha dois cursos diferentes para comparar.' });
     }
-    const url = compareWebhookUrl();
-    if (!url) {
-      return res.status(503).json({ error: 'Comparação indisponível no momento.' });
-    }
-    try {
-      const upstream = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ opcao: 'comparar', curso1, curso2 }),
-        signal: AbortSignal.timeout(90000),
-      });
-      if (!upstream.ok) {
-        return res.status(502).json({ error: `Erro na comparação (${upstream.status}).` });
-      }
-      return res.json(await upstream.json());
-    } catch {
-      return res.status(504).json({ error: 'A comparação demorou demais. Tente novamente.' });
-    }
-  });
-
-  app.post('/api/comparar/feedback', async (req, res) => {
-    const feedback = typeof req.body?.feedback === 'string' ? req.body.feedback.trim() : '';
-    const curso1 = typeof req.body?.curso1 === 'string' ? req.body.curso1.trim() : '';
-    const curso2 = typeof req.body?.curso2 === 'string' ? req.body.curso2.trim() : '';
-    if (!feedback || feedback.length > 2000) {
-      return res.status(400).json({ error: 'Escreva seu feedback.' });
-    }
-    const url = compareWebhookUrl();
-    if (!url) {
-      return res.status(503).json({ error: 'Feedback indisponível no momento.' });
-    }
-    try {
-      const upstream = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ opcao: 'feedback_comparacao', feedback, curso1, curso2 }),
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!upstream.ok) {
-        return res.status(502).json({ error: `Erro ao enviar feedback (${upstream.status}).` });
-      }
-      return res.status(201).json({ success: true });
-    } catch {
-      return res.status(504).json({ error: 'Não foi possível enviar o feedback. Tente novamente.' });
-    }
+    const result = await compareCourses(courseA, courseB);
+    return res.json(result);
   });
 
   app.post('/api/leads', async (req, res) => {

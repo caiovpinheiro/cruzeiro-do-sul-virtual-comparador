@@ -1,0 +1,38 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Typecheck e build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run build
+
+  deploy:
+    name: Disparar deploy
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Chamar o webhook de deploy
+        env:
+          DEPLOY_URL: ${{ secrets.WEBHOOK_DEPLOY_COMPARADOR }}
+        run: |
+          if [ -z "$DEPLOY_URL" ]; then
+            echo "Secret WEBHOOK_DEPLOY_COMPARADOR não configurado." >&2
+            exit 1
+          fi
+          curl --fail --silent --show-error --retry 3 --retry-delay 5 --max-time 60 -X POST "$DEPLOY_URL"

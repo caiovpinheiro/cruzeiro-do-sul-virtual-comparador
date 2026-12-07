@@ -2,27 +2,22 @@ import {
   AlertCircle,
   ArrowLeftRight,
   ArrowRight,
-  BarChart3,
+  Briefcase,
   Check,
   ChevronDown,
-  ClipboardList,
-  Lightbulb,
+  GraduationCap,
+  Info,
   MessageCircle,
-  MessageSquare,
   Search,
+  UserCheck,
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import Markdown, { type Components } from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { CourseComparisonResponse, CourseInsight } from '../comparison/courseInsights';
 import { buildWhatsAppUrl } from '../config/integrations';
 import type { Course, UtmParams } from '../types/course';
-import {
-  requestAiComparison,
-  sendComparisonFeedback,
-  type AiComparisonResult,
-} from '../utils/aiComparison';
+import { requestCourseComparison } from '../utils/aiComparison';
 import { trackEvent } from '../utils/tracking';
 
 interface CourseComparatorProps {
@@ -39,72 +34,75 @@ interface CourseComparatorProps {
 interface ComparedResult {
   courseA: Course;
   courseB: Course;
-  result: AiComparisonResult;
+  response: CourseComparisonResponse;
 }
 
-/** Markdown da IA com o visual da LP (títulos, listas e tabela). */
-const MARKDOWN_COMPONENTS: Components = {
-  h1: ({ children }) => (
-    <h4 className="font-display font-extrabold text-base sm:text-lg text-[#070d19] mt-4 first:mt-0 mb-2">{children}</h4>
-  ),
-  h2: ({ children }) => (
-    <h4 className="font-display font-extrabold text-base sm:text-lg text-[#070d19] mt-4 first:mt-0 mb-2">{children}</h4>
-  ),
-  h3: ({ children }) => (
-    <h4 className="font-display font-bold text-sm sm:text-base text-[#070d19] mt-4 first:mt-0 mb-2">{children}</h4>
-  ),
-  p: ({ children }) => <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-2 last:mb-0">{children}</p>,
-  strong: ({ children }) => <strong className="font-semibold text-[#070d19]">{children}</strong>,
-  ul: ({ children }) => <ul className="space-y-1.5 mb-2 last:mb-0">{children}</ul>,
-  ol: ({ children }) => <ol className="list-decimal pl-5 space-y-1.5 mb-2 last:mb-0">{children}</ol>,
-  li: ({ children }) => (
-    <li className="flex items-start gap-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
-      <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[#155dfc] shrink-0 mt-2" />
-      <span>{children}</span>
-    </li>
-  ),
-  table: ({ children }) => (
-    <div className="overflow-x-auto -mx-1">
-      <table className="w-full text-left border-collapse min-w-[520px]">{children}</table>
-    </div>
-  ),
-  thead: ({ children }) => <thead className="border-b border-slate-200">{children}</thead>,
-  tbody: ({ children }) => <tbody className="divide-y divide-slate-200">{children}</tbody>,
-  th: ({ children }) => (
-    <th className="py-3 px-3 sm:px-4 text-[11px] font-bold uppercase tracking-wider text-slate-500 align-bottom">
-      {children}
-    </th>
-  ),
-  td: ({ children }) => (
-    <td className="py-3 px-3 sm:px-4 text-xs sm:text-sm text-slate-600 align-top first:font-semibold first:text-[#070d19]">
-      {children}
-    </td>
-  ),
-  a: ({ children, href }) => (
-    <a href={href} target="_blank" rel="noopener noreferrer" className="text-[#155dfc] underline">
-      {children}
-    </a>
-  ),
-};
+type CellValue = string | string[];
 
-function MarkdownBlock({ text }: { text: string }) {
-  return (
-    <Markdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>
-      {text}
-    </Markdown>
-  );
+interface ComparisonRow {
+  criterion: string;
+  value: (insight: CourseInsight) => CellValue;
 }
 
-function ResultSection({ icon: Icon, title, text }: { icon: LucideIcon; title: string; text: string }) {
-  return (
-    <div className="px-4 sm:px-7 py-4 sm:py-6">
-      <div className="flex items-center gap-2 mb-3">
-        <Icon className="w-4 h-4 text-[#155dfc] shrink-0" aria-hidden="true" />
-        <h4 className="font-display font-bold text-sm sm:text-base text-[#070d19]">{title}</h4>
-      </div>
-      <MarkdownBlock text={text} />
-    </div>
-  );
+interface ComparisonBlock {
+  title: string;
+  icon: LucideIcon;
+  rows: ComparisonRow[];
+}
+
+/** Os três blocos que o candidato vê, na ordem pedida. */
+const COMPARISON_BLOCKS: ComparisonBlock[] = [
+  {
+    title: 'Informações sobre o curso',
+    icon: GraduationCap,
+    rows: [
+      { criterion: 'Duração do curso', value: (i) => i.duracao },
+      { criterion: 'Tipo de formação', value: (i) => i.tipoFormacao },
+      { criterion: 'Modalidades disponíveis', value: (i) => i.modalidades.join(' · ') },
+      { criterion: 'Obrigatoriedade de estágio', value: (i) => i.estagioObrigatorio },
+    ],
+  },
+  {
+    title: 'Mercado de trabalho',
+    icon: Briefcase,
+    rows: [
+      { criterion: 'Principais áreas de atuação', value: (i) => i.areasAtuacao },
+      { criterion: 'Cargos que pode ocupar', value: (i) => i.cargos },
+      { criterion: 'Média salarial', value: (i) => i.mediaSalarial },
+      { criterion: 'Salário em início de carreira', value: (i) => i.faixaSalarialInicial },
+      { criterion: 'Trabalho remoto', value: (i) => i.trabalhoRemoto },
+      { criterion: 'Setores e empresas que contratam', value: (i) => i.setoresEmpresas },
+    ],
+  },
+  {
+    title: 'Perfil do estudante',
+    icon: UserCheck,
+    rows: [
+      { criterion: 'Perfil profissional', value: (i) => i.perfilProfissional },
+      { criterion: 'Afinidade', value: (i) => i.afinidade.join(' · ') },
+      { criterion: 'Conhecimentos desenvolvidos', value: (i) => i.conhecimentos },
+    ],
+  },
+];
+
+function CellContent({ value, variant }: { value: CellValue; variant: 'a' | 'b' }) {
+  const bulletColor = variant === 'a' ? 'bg-[#155dfc]' : 'bg-[#059669]';
+  if (Array.isArray(value)) {
+    return (
+      <ul className="space-y-1">
+        {value.map((item) => (
+          <li
+            key={item}
+            className="flex items-start gap-2 text-xs sm:text-[13px] text-slate-600 leading-snug"
+          >
+            <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full ${bulletColor} shrink-0 mt-1.5`} />
+            <span>{item}</span>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return <p className="text-xs sm:text-[13px] text-slate-700 leading-relaxed">{value}</p>;
 }
 
 function SearchableCourseSelect({
@@ -276,10 +274,7 @@ export function CourseComparator({
 }: CourseComparatorProps) {
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isLoadingComparison, setIsLoadingComparison] = useState(false);
-  const [requestError, setRequestError] = useState<string | null>(null);
   const [compared, setCompared] = useState<ComparedResult | null>(null);
-  const [feedbackText, setFeedbackText] = useState('');
-  const [feedbackStatus, setFeedbackStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
   const requestRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => requestRef.current?.abort(), []);
@@ -312,51 +307,24 @@ export function CourseComparator({
     requestRef.current?.abort();
     const controller = new AbortController();
     requestRef.current = controller;
-
     setIsLoadingComparison(true);
-    setRequestError(null);
-    setFeedbackText('');
-    setFeedbackStatus('idle');
 
     try {
-      const result = await requestAiComparison(courseA.name, courseB.name, controller.signal);
+      const response = await requestCourseComparison(courseA, courseB, controller.signal);
       if (controller.signal.aborted) return;
-      setCompared({ courseA, courseB, result });
+      setCompared({ courseA, courseB, response });
       onCompareExecuted(courseA, courseB);
       trackEvent('course_comparison_completed', {
         course_a: courseA.slug,
         course_b: courseB.slug,
         course_a_type: courseA.degreeType,
         course_b_type: courseB.degreeType,
-      });
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      setCompared(null);
-      setRequestError(
-        error instanceof Error && error.message
-          ? `Erro ao processar solicitação: ${error.message}`
-          : 'Erro ao processar solicitação. Tente novamente.',
-      );
-      trackEvent('course_comparison_error', { course_a: courseA.slug, course_b: courseB.slug });
-    } finally {
-      if (!controller.signal.aborted) setIsLoadingComparison(false);
-    }
-  };
-
-  const handleSendFeedback = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!compared || !feedbackText.trim()) return;
-    setFeedbackStatus('sending');
-    try {
-      await sendComparisonFeedback(feedbackText.trim(), compared.courseA.name, compared.courseB.name);
-      setFeedbackStatus('sent');
-      setFeedbackText('');
-      trackEvent('comparison_feedback_sent', {
-        course_a: compared.courseA.slug,
-        course_b: compared.courseB.slug,
+        source: response.source,
       });
     } catch {
-      setFeedbackStatus('error');
+      // Só chega aqui quando outra comparação substituiu esta.
+    } finally {
+      if (!controller.signal.aborted) setIsLoadingComparison(false);
     }
   };
 
@@ -370,16 +338,16 @@ export function CourseComparator({
 
   const showResults = Boolean(hasCompared && compared) && !isLoadingComparison;
 
-  const sections = useMemo(() => {
-    if (!compared) return [];
-    const r = compared.result;
-    return [
-      { icon: ClipboardList, title: 'Análises Individuais dos Cursos', text: r.analisesMd },
-      { icon: BarChart3, title: 'Tabela Comparativa', text: r.tabelaMd },
-      { icon: Lightbulb, title: 'Conclusão e Recomendações', text: r.conclusaoMd },
-      { icon: ClipboardList, title: 'Análise Inteligente', text: r.textoMd },
-    ].filter((s) => s.text);
-  }, [compared]);
+  const header = useMemo(
+    () =>
+      compared
+        ? [
+            { course: compared.courseA, other: compared.courseB, color: 'text-[#155dfc]', variant: 'a' as const },
+            { course: compared.courseB, other: compared.courseA, color: 'text-[#059669]', variant: 'b' as const },
+          ]
+        : [],
+    [compared],
+  );
 
   return (
     <section
@@ -488,34 +456,23 @@ export function CourseComparator({
               className="w-8 h-8 mx-auto mb-3 rounded-full border-[3px] border-slate-200 border-t-[#155dfc] animate-spin"
             />
             <p className="text-sm sm:text-base font-medium text-[#070d19]">
-              Processando sua solicitação...
+              Preparando a comparação dos cursos...
             </p>
             <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Nossa análise inteligente pode levar alguns segundos.
+              Estamos reunindo informações sobre o curso, o mercado de trabalho e o perfil do estudante.
             </p>
-          </div>
-        )}
-
-        {/* Request error */}
-        {requestError && !isLoadingComparison && (
-          <div
-            role="alert"
-            className="mb-5 sm:mb-8 flex items-center gap-2.5 text-sm text-red-700 bg-red-50 border border-red-200 rounded-2xl px-4 py-3"
-          >
-            <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>{requestError}</span>
           </div>
         )}
 
         {/* Initial Empty State (before clicking Compare) */}
-        {!showResults && !isLoadingComparison && !requestError && (
+        {!showResults && !isLoadingComparison && (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-5 sm:p-8 text-center">
             <p className="font-display font-semibold text-base sm:text-lg text-[#070d19] mb-1 sm:mb-2">
               Escolha duas graduações acima para comparar lado a lado
             </p>
             <p className="text-xs sm:text-sm text-slate-600 max-w-xl mx-auto leading-relaxed">
-              Você receberá uma análise de cada curso, uma tabela comparativa direta e uma conclusão
-              com recomendações para a sua escolha.
+              Você verá duração, tipo de formação, modalidades, estágio, áreas de atuação, cargos,
+              salários, trabalho remoto e o perfil de estudante de cada curso.
             </p>
           </div>
         )}
@@ -530,19 +487,20 @@ export function CourseComparator({
                   Comparação Detalhada
                 </p>
                 <h3 className="font-display font-extrabold text-lg sm:text-2xl text-white mt-0.5">
-                  Análise Inteligente
+                  Tabela Comparativa Direta
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-                  {compared.courseA.name} vs {compared.courseB.name}
+                  Curso, mercado de trabalho e perfil do estudante lado a lado
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 divide-x divide-slate-200 border-b border-slate-200 bg-slate-50/70">
-                {[
-                  { course: compared.courseA, other: compared.courseB, color: 'text-[#155dfc]' },
-                  { course: compared.courseB, other: compared.courseA, color: 'text-[#059669]' },
-                ].map(({ course, other, color }) => (
-                  <div key={course.id} className="p-3 sm:px-7 sm:py-4">
+              {/* Course names */}
+              <div className="grid grid-cols-2 md:grid-cols-[22%_39%_39%] divide-x divide-slate-200 border-b border-slate-200 bg-slate-50/70">
+                <div className="hidden md:flex items-center px-6 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Critério
+                </div>
+                {header.map(({ course, other, color }) => (
+                  <div key={course.id} className="p-3 sm:px-6 sm:py-5">
                     <p className={`text-[10px] font-extrabold uppercase tracking-wider ${color}`}>
                       {getCourseBadge(course, other)}
                     </p>
@@ -556,10 +514,66 @@ export function CourseComparator({
                 ))}
               </div>
 
-              <div className="divide-y divide-slate-200">
-                {sections.map((s) => (
-                  <ResultSection key={s.title} icon={s.icon} title={s.title} text={s.text} />
-                ))}
+              {COMPARISON_BLOCKS.map((block) => {
+                const BlockIcon = block.icon;
+                return (
+                  <div key={block.title} className="border-b border-slate-200 last:border-b-0">
+                    <div className="px-4 sm:px-6 py-3 bg-[#eef4ff] flex items-center gap-2">
+                      <BlockIcon className="w-4 h-4 text-[#155dfc] shrink-0" aria-hidden="true" />
+                      <h4 className="font-display font-bold text-sm sm:text-base text-[#070d19]">
+                        {block.title}
+                      </h4>
+                    </div>
+
+                    {/* Mobile: critério por critério, um curso embaixo do outro */}
+                    <div className="md:hidden divide-y divide-slate-200">
+                      {block.rows.map((row) => (
+                        <div key={row.criterion} className="p-3 space-y-2">
+                          <p className="text-xs font-bold text-[#070d19]">{row.criterion}</p>
+                          {header.map(({ course, color, variant }, idx) => (
+                            <div key={course.id} className="bg-[#f8fafc] rounded-xl p-2.5 border border-slate-200/80">
+                              <p className={`text-[11px] font-bold mb-1 ${color}`}>{course.name}</p>
+                              <CellContent value={row.value(compared.response.courses[idx])} variant={variant} />
+                            </div>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Desktop: tabela lado a lado */}
+                    <table className="hidden md:table w-full text-left border-collapse table-fixed">
+                      <caption className="sr-only">{block.title}</caption>
+                      <colgroup>
+                        <col className="w-[22%]" />
+                        <col className="w-[39%]" />
+                        <col className="w-[39%]" />
+                      </colgroup>
+                      <tbody className="divide-y divide-slate-200">
+                        {block.rows.map((row) => (
+                          <tr key={row.criterion} className="align-top hover:bg-slate-50/40">
+                            <th scope="row" className="py-4 px-6 font-semibold text-sm text-[#070d19]">
+                              {row.criterion}
+                            </th>
+                            {header.map(({ course, variant }, idx) => (
+                              <td key={course.id} className="py-4 px-6 border-l border-slate-200">
+                                <CellContent value={row.value(compared.response.courses[idx])} variant={variant} />
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })}
+
+              <div className="px-4 sm:px-6 py-3 sm:py-4 bg-slate-50 border-t border-slate-200 flex items-start gap-2 text-xs text-slate-600">
+                <Info className="w-4 h-4 text-[#155dfc] shrink-0 mt-0.5" aria-hidden="true" />
+                <p>
+                  Salários são estimativas do mercado brasileiro e variam conforme região, empresa e
+                  experiência. Estágio, modalidades e disponibilidade por polo devem ser confirmados
+                  com um consultor.
+                </p>
               </div>
             </div>
 
@@ -615,58 +629,6 @@ export function CourseComparator({
                 </a>
               </div>
             </div>
-
-            {/* Feedback sobre a comparação (mesma lógica do painel) */}
-            <form
-              onSubmit={handleSendFeedback}
-              className="bg-white rounded-2xl border border-slate-200 border-t-4 border-t-[#070d19] shadow-sm p-4 sm:p-8"
-            >
-              <div className="flex items-center gap-2 mb-1">
-                <MessageSquare className="w-5 h-5 text-[#155dfc]" aria-hidden="true" />
-                <h3 className="font-display font-extrabold text-lg sm:text-2xl text-[#070d19] tracking-tight">
-                  Feedback sobre a comparação
-                </h3>
-              </div>
-              <p className="text-xs sm:text-sm text-slate-500 mb-3.5 sm:mb-5">
-                Conte o que achou desta análise. Sua opinião ajuda a melhorar as próximas comparações.
-              </p>
-              <label htmlFor="comparison-feedback" className="sr-only">
-                Feedback sobre a comparação
-              </label>
-              <textarea
-                id="comparison-feedback"
-                required
-                maxLength={2000}
-                rows={4}
-                value={feedbackText}
-                onChange={(e) => {
-                  setFeedbackText(e.target.value);
-                  if (feedbackStatus !== 'sending') setFeedbackStatus('idle');
-                }}
-                placeholder="Escreva seu feedback sobre a comparação aqui..."
-                className="w-full rounded-xl border border-slate-300 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#155dfc] focus:ring-2 focus:ring-[#155dfc]/20 transition-colors"
-              />
-              <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-3">
-                <button
-                  type="submit"
-                  disabled={feedbackStatus === 'sending' || !feedbackText.trim()}
-                  className="h-11 px-6 inline-flex items-center justify-center gap-2 text-sm font-bold text-white bg-[#070d19] hover:bg-[#1a2333] disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
-                >
-                  {feedbackStatus === 'sending' ? 'Enviando...' : 'Enviar avaliação'}
-                </button>
-                <p aria-live="polite" className="text-sm">
-                  {feedbackStatus === 'sent' && (
-                    <span className="inline-flex items-center gap-1.5 text-[#059669] font-medium">
-                      <Check className="w-4 h-4" aria-hidden="true" />
-                      Feedback enviado com sucesso! Obrigado pela sua avaliação.
-                    </span>
-                  )}
-                  {feedbackStatus === 'error' && (
-                    <span className="text-red-700">Erro ao enviar feedback. Tente novamente.</span>
-                  )}
-                </p>
-              </div>
-            </form>
           </div>
         )}
       </div>
