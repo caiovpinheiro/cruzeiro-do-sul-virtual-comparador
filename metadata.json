@@ -1,0 +1,8 @@
+{
+  "name": "Remix Cruzeiro do Sul Virtual — Comparador e Orientador de Graduação",
+  "description": "Compare cursos de graduação EAD e semipresenciais da Cruzeiro do Sul Virtual, descubra opções alinhadas ao seu momento e converse com um consultor educacional.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
