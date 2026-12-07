@@ -2,68 +2,110 @@ import {
   AlertCircle,
   ArrowLeftRight,
   ArrowRight,
-  Award,
-  BookOpen,
-  Briefcase,
+  BarChart3,
   Check,
   ChevronDown,
-  ChevronUp,
-  Clock,
-  DollarSign,
-  GraduationCap,
-  Info,
-  Laptop,
-  Layers,
+  ClipboardList,
+  Lightbulb,
   MessageCircle,
+  MessageSquare,
   Search,
-  TrendingUp,
-  UserCheck,
-  Wand2,
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import Markdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { buildWhatsAppUrl } from '../config/integrations';
-import type { ComparisonPriorityKey, Course, UtmParams } from '../types/course';
+import type { Course, UtmParams } from '../types/course';
+import {
+  requestAiComparison,
+  sendComparisonFeedback,
+  type AiComparisonResult,
+} from '../utils/aiComparison';
 import { trackEvent } from '../utils/tracking';
-
-interface RichComparisonCell {
-  headline?: string;
-  headlineMuted?: string;
-  subtext?: string;
-  bullets?: string[];
-  accentText?: string;
-  isTabular?: boolean;
-}
-
-interface RichComparisonRow {
-  criterion: string;
-  icon: LucideIcon;
-  cellA: RichComparisonCell;
-  cellB: RichComparisonCell;
-}
 
 interface CourseComparatorProps {
   courses: Course[];
   selectedCourseAId: string;
   selectedCourseBId: string;
-  selectedPriority: ComparisonPriorityKey | '';
   onSelectCourses: (idA: string, idB: string) => void;
-  onSelectPriority: (priority: ComparisonPriorityKey) => void;
   onCompareExecuted: (courseA: Course, courseB: Course) => void;
   onOpenInterestModal: (course: Course, source: string, customInterestLabel?: string) => void;
   utm: UtmParams;
   hasCompared: boolean;
 }
 
-const PRIORITY_OPTIONS: Array<{ key: ComparisonPriorityKey; label: string }> = [
-  { key: 'concluir_rapido', label: 'Quero concluir minha graduação mais rápido.' },
-  { key: 'flexibilidade', label: 'Quero ter flexibilidade para estudar.' },
-  { key: 'crescer_area_atual', label: 'Quero crescer na minha área atual.' },
-  { key: 'mudar_carreira', label: 'Quero mudar de carreira.' },
-  { key: 'novas_possibilidades', label: 'Quero conhecer novas possibilidades profissionais.' },
-];
+interface ComparedResult {
+  courseA: Course;
+  courseB: Course;
+  result: AiComparisonResult;
+}
 
+/** Markdown da IA com o visual da LP (títulos, listas e tabela). */
+const MARKDOWN_COMPONENTS: Components = {
+  h1: ({ children }) => (
+    <h4 className="font-display font-extrabold text-base sm:text-lg text-[#070d19] mt-4 first:mt-0 mb-2">{children}</h4>
+  ),
+  h2: ({ children }) => (
+    <h4 className="font-display font-extrabold text-base sm:text-lg text-[#070d19] mt-4 first:mt-0 mb-2">{children}</h4>
+  ),
+  h3: ({ children }) => (
+    <h4 className="font-display font-bold text-sm sm:text-base text-[#070d19] mt-4 first:mt-0 mb-2">{children}</h4>
+  ),
+  p: ({ children }) => <p className="text-xs sm:text-sm text-slate-600 leading-relaxed mb-2 last:mb-0">{children}</p>,
+  strong: ({ children }) => <strong className="font-semibold text-[#070d19]">{children}</strong>,
+  ul: ({ children }) => <ul className="space-y-1.5 mb-2 last:mb-0">{children}</ul>,
+  ol: ({ children }) => <ol className="list-decimal pl-5 space-y-1.5 mb-2 last:mb-0">{children}</ol>,
+  li: ({ children }) => (
+    <li className="flex items-start gap-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
+      <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[#155dfc] shrink-0 mt-2" />
+      <span>{children}</span>
+    </li>
+  ),
+  table: ({ children }) => (
+    <div className="overflow-x-auto -mx-1">
+      <table className="w-full text-left border-collapse min-w-[520px]">{children}</table>
+    </div>
+  ),
+  thead: ({ children }) => <thead className="border-b border-slate-200">{children}</thead>,
+  tbody: ({ children }) => <tbody className="divide-y divide-slate-200">{children}</tbody>,
+  th: ({ children }) => (
+    <th className="py-3 px-3 sm:px-4 text-[11px] font-bold uppercase tracking-wider text-slate-500 align-bottom">
+      {children}
+    </th>
+  ),
+  td: ({ children }) => (
+    <td className="py-3 px-3 sm:px-4 text-xs sm:text-sm text-slate-600 align-top first:font-semibold first:text-[#070d19]">
+      {children}
+    </td>
+  ),
+  a: ({ children, href }) => (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="text-[#155dfc] underline">
+      {children}
+    </a>
+  ),
+};
+
+function MarkdownBlock({ text }: { text: string }) {
+  return (
+    <Markdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>
+      {text}
+    </Markdown>
+  );
+}
+
+function ResultSection({ icon: Icon, title, text }: { icon: LucideIcon; title: string; text: string }) {
+  return (
+    <div className="px-4 sm:px-7 py-4 sm:py-6">
+      <div className="flex items-center gap-2 mb-3">
+        <Icon className="w-4 h-4 text-[#155dfc] shrink-0" aria-hidden="true" />
+        <h4 className="font-display font-bold text-sm sm:text-base text-[#070d19]">{title}</h4>
+      </div>
+      <MarkdownBlock text={text} />
+    </div>
+  );
+}
 
 function SearchableCourseSelect({
   id,
@@ -226,9 +268,7 @@ export function CourseComparator({
   courses,
   selectedCourseAId,
   selectedCourseBId,
-  selectedPriority,
   onSelectCourses,
-  onSelectPriority,
   onCompareExecuted,
   onOpenInterestModal,
   utm,
@@ -236,12 +276,18 @@ export function CourseComparator({
 }: CourseComparatorProps) {
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isLoadingComparison, setIsLoadingComparison] = useState(false);
-  const [showAllDetails, setShowAllDetails] = useState(false);
+  const [requestError, setRequestError] = useState<string | null>(null);
+  const [compared, setCompared] = useState<ComparedResult | null>(null);
+  const [feedbackText, setFeedbackText] = useState('');
+  const [feedbackStatus, setFeedbackStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const requestRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => requestRef.current?.abort(), []);
 
   const courseA = courses.find((c) => c.id === selectedCourseAId);
   const courseB = courses.find((c) => c.id === selectedCourseBId);
 
-  const handleTriggerCompare = () => {
+  const handleTriggerCompare = async () => {
     setValidationError(null);
 
     if (!selectedCourseAId || !selectedCourseBId) {
@@ -263,10 +309,19 @@ export function CourseComparator({
       course_b: courseB.slug,
     });
 
-    setShowAllDetails(false);
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
+
     setIsLoadingComparison(true);
-    window.setTimeout(() => {
-      setIsLoadingComparison(false);
+    setRequestError(null);
+    setFeedbackText('');
+    setFeedbackStatus('idle');
+
+    try {
+      const result = await requestAiComparison(courseA.name, courseB.name, controller.signal);
+      if (controller.signal.aborted) return;
+      setCompared({ courseA, courseB, result });
       onCompareExecuted(courseA, courseB);
       trackEvent('course_comparison_completed', {
         course_a: courseA.slug,
@@ -274,231 +329,57 @@ export function CourseComparator({
         course_a_type: courseA.degreeType,
         course_b_type: courseB.degreeType,
       });
-    }, 220);
-  };
-
-  const buildPersonalizedPriorityAnalysis = (cA: Course, cB: Course): string => {
-    if (!selectedPriority) {
-      return `Selecione abaixo o que mais pesa na sua decisão neste momento para destacarmos como ${cA.name} e ${cB.name} atendem ao seu objetivo.`;
-    }
-
-    const faster =
-      cA.durationSemesters < cB.durationSemesters
-        ? cA
-        : cB.durationSemesters < cA.durationSemesters
-          ? cB
-          : null;
-
-    switch (selectedPriority) {
-      case 'concluir_rapido':
-        if (faster) {
-          return `Como concluir mais rápido é sua prioridade, ${faster.name} (${faster.durationLabel}, ${faster.degreeType}) permite obter o diploma em menos semestres. Já o outro curso oferece uma formação de ${faster.id === cA.id ? cB.durationLabel : cA.durationLabel}, caso decida investir mais tempo na base acadêmica.`;
-        }
-        return `Ambos os cursos possuem a mesma duração (${cA.durationLabel}). A decisão pode se apoiar no foco das disciplinas e na área de atuação em que você quer atuar primeiro.`;
-      case 'flexibilidade': {
-        const eadBoth = cA.modalities.includes('EAD') && cB.modalities.includes('EAD');
-        if (eadBoth) {
-          return `Tanto ${cA.name} quanto ${cB.name} contam com a modalidade EAD, oferecendo autonomia para organizar horários de estudo. Compare a grade de disciplinas e se há opção semipresencial caso deseje encontros presenciais.`;
-        }
-        const eadOnly = cA.modalities.includes('EAD') ? cA : cB.modalities.includes('EAD') ? cB : null;
-        if (eadOnly) {
-          return `Se flexibilidade máxima de horários é essencial, ${eadOnly.name} oferece modalidade EAD, enquanto a outra opção é Semipresencial e demanda atividades presenciais periódicas em polo.`;
-        }
-        return `Ambas as graduações são oferecidas no formato Semipresencial. Vale consultar os horários de encontro do polo mais próximo com um consultor.`;
-      }
-      case 'crescer_area_atual':
-        return `Para crescer na sua área atual, observe as competências de cada graduação: ${cA.name} desenvolve ${cA.competencies[0]?.toLowerCase()}, enquanto ${cB.name} foca em ${cB.competencies[0]?.toLowerCase()}. Escolha a trilha que conversa diretamente com o próximo cargo que você almeja.`;
-      case 'mudar_carreira':
-        return `Em uma transição de carreira, ${cA.name} abre caminhos em ${cA.workAreas.slice(0, 2).join(' e ').toLowerCase()}, enquanto ${cB.name} direciona para ${cB.workAreas.slice(0, 2).join(' e ').toLowerCase()}. Avalie também o prazo de conclusão (${cA.durationLabel} vs ${cB.durationLabel}) para planejar sua mudança.`;
-      case 'novas_possibilidades':
-        return `Se você quer ampliar horizontes, compare a amplitude de atuação: ${cA.name} (${cA.degreeType}) conecta você a ${cA.careerPossibilities.slice(0, 2).join(' ou ')}, enquanto ${cB.name} (${cB.degreeType}) prepara para ${cB.careerPossibilities.slice(0, 2).join(' ou ')}.`;
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setCompared(null);
+      setRequestError(
+        error instanceof Error && error.message
+          ? `Erro ao processar solicitação: ${error.message}`
+          : 'Erro ao processar solicitação. Tente novamente.',
+      );
+      trackEvent('course_comparison_error', { course_a: courseA.slug, course_b: courseB.slug });
+    } finally {
+      if (!controller.signal.aborted) setIsLoadingComparison(false);
     }
   };
 
-  const priorityLabelText =
-    PRIORITY_OPTIONS.find((p) => p.key === selectedPriority)?.label || '';
-
-  const buildContextualComparisonMessage = (cA: Course, cB: Course, intent?: string): string => {
-    const base = `Olá! Estou comparando ${cA.name} e ${cB.name} na Cruzeiro do Sul Virtual.`;
-    const priorityPart = priorityLabelText
-      ? ` Minha prioridade neste momento é: "${priorityLabelText}"`
-      : '';
-    const ending =
-      intent || ' Gostaria de entender melhor as diferenças e consultar as condições de matrícula.';
-    return `${base}${priorityPart}${ending}`;
+  const handleSendFeedback = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!compared || !feedbackText.trim()) return;
+    setFeedbackStatus('sending');
+    try {
+      await sendComparisonFeedback(feedbackText.trim(), compared.courseA.name, compared.courseB.name);
+      setFeedbackStatus('sent');
+      setFeedbackText('');
+      trackEvent('comparison_feedback_sent', {
+        course_a: compared.courseA.slug,
+        course_b: compared.courseB.slug,
+      });
+    } catch {
+      setFeedbackStatus('error');
+    }
   };
 
-  const showResults = hasCompared && courseA && courseB && courseA.id !== courseB.id;
+  const buildContextualComparisonMessage = (cA: Course, cB: Course): string =>
+    `Olá! Estou comparando ${cA.name} e ${cB.name} na Cruzeiro do Sul Virtual. Gostaria de entender melhor as diferenças e consultar as condições de matrícula.`;
 
-  const visibleRowsCount = 6;
+  const getCourseBadge = (course: Course, other: Course) => {
+    if (course.durationSemesters < other.durationSemesters) return 'MAIS RÁPIDO · FOCO PRÁTICO';
+    return `${course.degreeType.toUpperCase()} · ${course.modalities.join(' / ').toUpperCase()}`;
+  };
 
-  const comparisonRows = useMemo<RichComparisonRow[]>(() => {
-    if (!courseA || !courseB) return [];
+  const showResults = Boolean(hasCompared && compared) && !isLoadingComparison;
 
-    const formatDurationCell = (course: Course): RichComparisonCell => {
-      const years = course.durationSemesters / 2;
-      const yearsLabel = Number.isInteger(years)
-        ? `${years} ${years === 1 ? 'Ano' : 'Anos'}`
-        : `${years.toFixed(1).replace('.', ',')} Anos`;
-      return {
-        headline: yearsLabel,
-        headlineMuted: `(${course.durationSemesters} semestres)`,
-        subtext: course.formationFocusSummary,
-        isTabular: true,
-      };
-    };
-
-    const formatMethodologyCell = (course: Course): RichComparisonCell => {
-      const hasEad = course.modalities.includes('EAD');
-      const hasSemi = course.modalities.includes('Semipresencial');
-      const headline =
-        hasEad && hasSemi
-          ? '100% EAD ou Semipresencial'
-          : hasEad
-            ? '100% EAD Interativo'
-            : 'Semipresencial';
-      const subtext =
-        hasEad && !hasSemi
-          ? 'Ambiente virtual moderno com aulas online, materiais digitais e suporte contínuo de tutores.'
-          : hasEad && hasSemi
-            ? 'Liberdade para estudar online com opção de atividades práticas periódicas no polo.'
-            : 'Combina conteúdos digitais com encontros e práticas presenciais em polo autorizado.';
-      return { headline, subtext };
-    };
-
+  const sections = useMemo(() => {
+    if (!compared) return [];
+    const r = compared.result;
     return [
-      {
-        criterion: 'Duração',
-        icon: Clock,
-        cellA: formatDurationCell(courseA),
-        cellB: formatDurationCell(courseB),
-      },
-      {
-        criterion: 'Foco da Formação',
-        icon: BookOpen,
-        cellA: {
-          headline: `${courseA.degreeType} · ${courseA.knowledgeArea}`,
-          subtext: courseA.description,
-        },
-        cellB: {
-          headline: `${courseB.degreeType} · ${courseB.knowledgeArea}`,
-          subtext: courseB.description,
-        },
-      },
-      {
-        criterion: 'Áreas de Atuação',
-        icon: Briefcase,
-        cellA: { bullets: courseA.workAreas },
-        cellB: { bullets: courseB.workAreas },
-      },
-      {
-        criterion: 'Possibilidades de Carreira',
-        icon: TrendingUp,
-        cellA: { bullets: courseA.careerPossibilities },
-        cellB: { bullets: courseB.careerPossibilities },
-      },
-      {
-        criterion: 'Metodologia',
-        icon: Laptop,
-        cellA: formatMethodologyCell(courseA),
-        cellB: formatMethodologyCell(courseB),
-      },
-      {
-        criterion: 'Perfil Recomendado',
-        icon: UserCheck,
-        cellA: { subtext: courseA.idealStudentProfile },
-        cellB: { subtext: courseB.idealStudentProfile },
-      },
-      {
-        criterion: 'Exemplos de Disciplinas',
-        icon: Layers,
-        cellA: { bullets: courseA.subjects },
-        cellB: { bullets: courseB.subjects },
-      },
-      {
-        criterion: 'Competências Desenvolvidas',
-        icon: Award,
-        cellA: { bullets: courseA.competencies },
-        cellB: { bullets: courseB.competencies },
-      },
-      {
-        criterion: 'Especializações',
-        icon: GraduationCap,
-        cellA: { bullets: courseA.specializationPossibilities },
-        cellB: { bullets: courseB.specializationPossibilities },
-      },
-      {
-        criterion: 'Mensalidade e Condições',
-        icon: DollarSign,
-        cellA: {
-          headline: courseA.commercialInfo.monthlyFeeDisplay,
-          accentText: courseA.commercialInfo.scholarshipsAndDiscounts,
-        },
-        cellB: {
-          headline: courseB.commercialInfo.monthlyFeeDisplay,
-          accentText: courseB.commercialInfo.scholarshipsAndDiscounts,
-        },
-      },
-    ];
-  }, [courseA, courseB]);
-
-  const getCourseBadgeA = (cA: Course, cB: Course) => {
-    if (cA.durationSemesters < cB.durationSemesters) return 'MAIS RÁPIDO · FOCO PRÁTICO';
-    return `${cA.degreeType.toUpperCase()} · ${cA.modalities.join(' / ').toUpperCase()}`;
-  };
-
-  const getCourseBadgeB = (cA: Course, cB: Course) => {
-    if (cB.durationSemesters < cA.durationSemesters) return 'MAIS RÁPIDO · FOCO PRÁTICO';
-    return `${cB.degreeType.toUpperCase()} · ${cB.modalities.join(' / ').toUpperCase()}`;
-  };
-
-  const renderCellContent = (cell: RichComparisonCell, variant: 'a' | 'b') => {
-    const bulletColor = variant === 'a' ? 'bg-[#155dfc]' : 'bg-[#059669]';
-    const accentColor = variant === 'a' ? 'text-[#155dfc]' : 'text-[#059669]';
-
-    return (
-      <div className="space-y-1">
-        {cell.headline && (
-          <p
-            className={`font-display font-bold text-sm sm:text-base text-[#070d19] leading-snug ${
-              cell.isTabular ? 'tabular-nums' : ''
-            }`}
-          >
-            {cell.headline}
-            {cell.headlineMuted && (
-              <span className="font-sans font-normal text-xs text-slate-500 ml-1.5">
-                {cell.headlineMuted}
-              </span>
-            )}
-          </p>
-        )}
-        {cell.subtext && (
-          <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed">{cell.subtext}</p>
-        )}
-        {cell.accentText && (
-          <p className={`text-xs font-semibold ${accentColor} leading-snug pt-0.5`}>
-            {cell.accentText}
-          </p>
-        )}
-        {cell.bullets && cell.bullets.length > 0 && (
-          <ul className="space-y-1 pt-0.5">
-            {cell.bullets.map((item) => (
-              <li
-                key={item}
-                className="flex items-start gap-2 text-xs sm:text-[13px] text-slate-600 leading-snug"
-              >
-                <span
-                  aria-hidden="true"
-                  className={`w-1.5 h-1.5 rounded-full ${bulletColor} shrink-0 mt-1.5`}
-                />
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    );
-  };
+      { icon: ClipboardList, title: 'Análises Individuais dos Cursos', text: r.analisesMd },
+      { icon: BarChart3, title: 'Tabela Comparativa', text: r.tabelaMd },
+      { icon: Lightbulb, title: 'Conclusão e Recomendações', text: r.conclusaoMd },
+      { icon: ClipboardList, title: 'Análise Inteligente', text: r.textoMd },
+    ].filter((s) => s.text);
+  }, [compared]);
 
   return (
     <section
@@ -585,7 +466,6 @@ export function CourseComparator({
             </div>
           </div>
 
-
           {validationError && (
             <div
               role="alert"
@@ -603,29 +483,46 @@ export function CourseComparator({
             aria-live="polite"
             className="py-8 sm:py-12 text-center border border-slate-200 rounded-2xl bg-white mb-5 sm:mb-8"
           >
+            <div
+              aria-hidden="true"
+              className="w-8 h-8 mx-auto mb-3 rounded-full border-[3px] border-slate-200 border-t-[#155dfc] animate-spin"
+            />
             <p className="text-sm sm:text-base font-medium text-[#070d19]">
-              Organizando os critérios acadêmicos e modalidades para sua comparação...
+              Processando sua solicitação...
+            </p>
+            <p className="text-xs sm:text-sm text-slate-500 mt-1">
+              Nossa análise inteligente pode levar alguns segundos.
             </p>
           </div>
         )}
 
+        {/* Request error */}
+        {requestError && !isLoadingComparison && (
+          <div
+            role="alert"
+            className="mb-5 sm:mb-8 flex items-center gap-2.5 text-sm text-red-700 bg-red-50 border border-red-200 rounded-2xl px-4 py-3"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{requestError}</span>
+          </div>
+        )}
+
         {/* Initial Empty State (before clicking Compare) */}
-        {!showResults && !isLoadingComparison && (
+        {!showResults && !isLoadingComparison && !requestError && (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-5 sm:p-8 text-center">
             <p className="font-display font-semibold text-base sm:text-lg text-[#070d19] mb-1 sm:mb-2">
               Escolha duas graduações acima para comparar lado a lado
             </p>
             <p className="text-xs sm:text-sm text-slate-600 max-w-xl mx-auto leading-relaxed">
-              Você poderá analisar duração, tipo de diploma, modalidades disponíveis, exemplos de
-              disciplinas, áreas de atuação e receber um resumo personalizado para sua prioridade.
+              Você receberá uma análise de cada curso, uma tabela comparativa direta e uma conclusão
+              com recomendações para a sua escolha.
             </p>
           </div>
         )}
 
         {/* Comparison Results */}
-        {showResults && !isLoadingComparison && (
+        {showResults && compared && (
           <div className="space-y-4 sm:space-y-8">
-            {/* Comparative Table (Desktop) + Stacked Cards (Mobile) */}
             <div className="rounded-2xl border border-slate-200 overflow-hidden bg-white shadow-sm">
               {/* Dark Navy Header Bar matching print */}
               <div className="px-4 sm:px-7 py-4 sm:py-5 bg-[#070d19] text-white">
@@ -633,157 +530,36 @@ export function CourseComparator({
                   Comparação Detalhada
                 </p>
                 <h3 className="font-display font-extrabold text-lg sm:text-2xl text-white mt-0.5">
-                  Tabela Comparativa Direta
+                  Análise Inteligente
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-                  Parâmetros e critérios essenciais lado a lado para sua decisão
+                  {compared.courseA.name} vs {compared.courseB.name}
                 </p>
               </div>
 
-              {/* Mobile-friendly full stacked comparison */}
-              <div className="md:hidden">
-                <div className="grid grid-cols-2 divide-x divide-slate-200 border-b border-slate-200 bg-slate-50/70">
-                  <div className="p-3">
-                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#155dfc]">
-                      {getCourseBadgeA(courseA, courseB)}
+              <div className="grid grid-cols-2 divide-x divide-slate-200 border-b border-slate-200 bg-slate-50/70">
+                {[
+                  { course: compared.courseA, other: compared.courseB, color: 'text-[#155dfc]' },
+                  { course: compared.courseB, other: compared.courseA, color: 'text-[#059669]' },
+                ].map(({ course, other, color }) => (
+                  <div key={course.id} className="p-3 sm:px-7 sm:py-4">
+                    <p className={`text-[10px] font-extrabold uppercase tracking-wider ${color}`}>
+                      {getCourseBadge(course, other)}
                     </p>
-                    <p className="font-display font-extrabold text-sm text-[#070d19] mt-0.5">
-                      {courseA.name}
+                    <p className="font-display font-extrabold text-sm sm:text-xl text-[#070d19] mt-0.5">
+                      {course.name}
                     </p>
-                    <p className="text-[11px] text-slate-500">{courseA.degreeType}</p>
+                    <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5">
+                      {course.degreeType} · {course.knowledgeArea}
+                    </p>
                   </div>
-                  <div className="p-3">
-                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#059669]">
-                      {getCourseBadgeB(courseA, courseB)}
-                    </p>
-                    <p className="font-display font-extrabold text-sm text-[#070d19] mt-0.5">
-                      {courseB.name}
-                    </p>
-                    <p className="text-[11px] text-slate-500">{courseB.degreeType}</p>
-                  </div>
-                </div>
-
-                <div className="divide-y divide-slate-200">
-                  {(showAllDetails
-                    ? comparisonRows
-                    : comparisonRows.slice(0, visibleRowsCount)
-                  ).map((row) => {
-                    const RowIcon = row.icon;
-                    return (
-                      <div key={`mobile-${row.criterion}`} className="p-3 space-y-2">
-                        <div className="flex items-center gap-1.5 text-xs font-bold text-[#070d19]">
-                          <RowIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
-                          <span>{row.criterion}</span>
-                        </div>
-                        <div className="grid grid-cols-1 gap-1.5">
-                          <div className="bg-[#f8fafc] rounded-xl p-2.5 border border-slate-200/80">
-                            <p className="text-[11px] font-bold text-[#155dfc] mb-1">
-                              {courseA.name}
-                            </p>
-                            {renderCellContent(row.cellA, 'a')}
-                          </div>
-                          <div className="bg-[#f8fafc] rounded-xl p-2.5 border border-slate-200/80">
-                            <p className="text-[11px] font-bold text-[#059669] mb-1">
-                              {courseB.name}
-                            </p>
-                            {renderCellContent(row.cellB, 'b')}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                ))}
               </div>
 
-              {/* Desktop side-by-side table matching print */}
-              <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-white border-b border-slate-200">
-                      <th className="py-5 px-6 w-[22%] text-[11px] font-bold uppercase tracking-wider text-slate-400 align-middle">
-                        Critério
-                      </th>
-                      <th className="py-5 px-6 w-[39%] border-l border-slate-200 align-top">
-                        <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#155dfc]">
-                          {getCourseBadgeA(courseA, courseB)}
-                        </p>
-                        <p className="font-display font-extrabold text-xl text-[#070d19] mt-0.5">
-                          {courseA.name}
-                        </p>
-                        <p className="text-xs font-normal text-slate-500 mt-0.5">
-                          {courseA.degreeType} · {courseA.knowledgeArea}
-                        </p>
-                      </th>
-                      <th className="py-5 px-6 w-[39%] border-l border-slate-200 align-top">
-                        <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#059669]">
-                          {getCourseBadgeB(courseA, courseB)}
-                        </p>
-                        <p className="font-display font-extrabold text-xl text-[#070d19] mt-0.5">
-                          {courseB.name}
-                        </p>
-                        <p className="text-xs font-normal text-slate-500 mt-0.5">
-                          {courseB.degreeType} · {courseB.knowledgeArea}
-                        </p>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200 bg-white">
-                    {(showAllDetails
-                      ? comparisonRows
-                      : comparisonRows.slice(0, visibleRowsCount)
-                    ).map((row) => {
-                      const RowIcon = row.icon;
-                      return (
-                        <tr key={row.criterion} className="align-top hover:bg-slate-50/40">
-                          <th
-                            scope="row"
-                            className="py-5 px-6 font-semibold text-sm text-[#070d19] align-middle"
-                          >
-                            <div className="flex items-center gap-2.5">
-                              <RowIcon
-                                className="w-4 h-4 text-slate-400 shrink-0"
-                                aria-hidden="true"
-                              />
-                              <span>{row.criterion}</span>
-                            </div>
-                          </th>
-                          <td className="py-5 px-6 border-l border-slate-200">
-                            {renderCellContent(row.cellA, 'a')}
-                          </td>
-                          <td className="py-5 px-6 border-l border-slate-200">
-                            {renderCellContent(row.cellB, 'b')}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Ver mais / Ver menos Toggle Bar */}
-              <div className="px-4 sm:px-6 py-3 sm:py-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
-                <div className="flex items-start gap-2 text-xs text-slate-600">
-                  <Info className="w-4 h-4 text-[#155dfc] shrink-0 mt-0.5" aria-hidden="true" />
-                  <p>
-                    {showAllDetails
-                      ? 'Valores de mensalidade, bolsas e disponibilidade por polo variam conforme a campanha vigente.'
-                      : `Exibindo ${visibleRowsCount} de ${comparisonRows.length} critérios (inclui disciplinas, carreira e especializações).`}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setShowAllDetails((prev) => !prev)}
-                  aria-expanded={showAllDetails}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2 sm:px-5 sm:py-2.5 text-sm font-semibold text-[#155dfc] bg-white hover:bg-[#155dfc]/5 border border-[#155dfc]/30 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <span>{showAllDetails ? 'Ver menos' : 'Ver mais'}</span>
-                  {showAllDetails ? (
-                    <ChevronUp className="w-4 h-4" aria-hidden="true" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4" aria-hidden="true" />
-                  )}
-                </button>
+              <div className="divide-y divide-slate-200">
+                {sections.map((s) => (
+                  <ResultSection key={s.title} icon={s.icon} title={s.title} text={s.text} />
+                ))}
               </div>
             </div>
 
@@ -804,13 +580,13 @@ export function CourseComparator({
                   onClick={() => {
                     trackEvent('consultant_cta_click', {
                       origin: 'comparator_post_table_scholarship',
-                      course_a: courseA.slug,
-                      course_b: courseB.slug,
+                      course_a: compared.courseA.slug,
+                      course_b: compared.courseB.slug,
                     });
                     onOpenInterestModal(
-                      courseA,
+                      compared.courseA,
                       'comparator_post_table_scholarship',
-                      `${courseA.name} ou ${courseB.name}`,
+                      `${compared.courseA.name} ou ${compared.courseB.name}`,
                     );
                   }}
                   className="px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-bold text-[#070d19] bg-[#fac800] hover:bg-[#edb200] rounded-xl transition-colors text-center whitespace-nowrap cursor-pointer"
@@ -819,14 +595,17 @@ export function CourseComparator({
                 </button>
 
                 <a
-                  href={buildWhatsAppUrl(buildContextualComparisonMessage(courseA, courseB), utm)}
+                  href={buildWhatsAppUrl(
+                    buildContextualComparisonMessage(compared.courseA, compared.courseB),
+                    utm,
+                  )}
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => {
                     trackEvent('whatsapp_click', {
                       origin: 'comparator_post_table_wpp',
-                      course_a: courseA.slug,
-                      course_b: courseB.slug,
+                      course_a: compared.courseA.slug,
+                      course_b: compared.courseB.slug,
                     });
                   }}
                   className="inline-flex items-center justify-center gap-2 px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-bold text-[#070d19] bg-white hover:bg-slate-100 rounded-xl transition-colors text-center whitespace-nowrap"
@@ -837,72 +616,57 @@ export function CourseComparator({
               </div>
             </div>
 
-            {/* Priority Selector */}
-            <div className="bg-white rounded-2xl border border-slate-200 border-t-4 border-t-[#070d19] shadow-sm p-4 sm:p-8">
-              <div>
-                <h3 className="font-display font-extrabold text-lg sm:text-2xl text-[#070d19] tracking-tight mb-1">
-                  O que mais importa para você nessa escolha?
+            {/* Feedback sobre a comparação (mesma lógica do painel) */}
+            <form
+              onSubmit={handleSendFeedback}
+              className="bg-white rounded-2xl border border-slate-200 border-t-4 border-t-[#070d19] shadow-sm p-4 sm:p-8"
+            >
+              <div className="flex items-center gap-2 mb-1">
+                <MessageSquare className="w-5 h-5 text-[#155dfc]" aria-hidden="true" />
+                <h3 className="font-display font-extrabold text-lg sm:text-2xl text-[#070d19] tracking-tight">
+                  Feedback sobre a comparação
                 </h3>
-                <p className="text-xs sm:text-sm text-slate-500 mb-3.5 sm:mb-5">
-                  Selecione o critério principal para simularmos a melhor trajetória profissional para o seu perfil.
-                </p>
-
-                <div className="flex flex-wrap gap-2 sm:gap-2.5 mb-4 sm:mb-6">
-                  {PRIORITY_OPTIONS.map((opt) => {
-                    const active = selectedPriority === opt.key;
-                    return (
-                      <button
-                        key={opt.key}
-                        type="button"
-                        onClick={() => {
-                          onSelectPriority(opt.key);
-                          trackEvent('comparison_priority_selected', {
-                            priority: opt.key,
-                            course_a: courseA.slug,
-                            course_b: courseB.slug,
-                          });
-                        }}
-                        className={`inline-flex items-center gap-2 px-3.5 py-2 sm:px-4 sm:py-2.5 rounded-full text-xs sm:text-sm border transition-colors text-left cursor-pointer ${
-                          active
-                            ? 'bg-[#070d19] text-white font-bold border-[#070d19] shadow-sm'
-                            : 'bg-white text-slate-700 font-medium border-slate-200 hover:border-[#070d19]/40'
-                        }`}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                            active ? 'bg-white' : 'bg-slate-400'
-                          }`}
-                        />
-                        <span>{opt.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div
-                  aria-live="polite"
-                  className="bg-[#f4f8ff] rounded-xl sm:rounded-2xl border border-[#155dfc]/20 p-3.5 sm:p-5 flex items-start gap-3 sm:gap-4"
-                >
-                  <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#155dfc] text-white flex items-center justify-center shrink-0 shadow-sm">
-                    <Wand2 className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 mb-1">
-                      <p className="font-display font-bold text-xs sm:text-sm text-[#070d19]">
-                        Síntese personalizada para sua prioridade
-                      </p>
-                      <span className="px-2 py-0.5 rounded-full bg-[#155dfc]/10 text-[#155dfc] text-[10px] sm:text-[11px] font-bold">
-                        Recomendação Ativa
-                      </span>
-                    </div>
-                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                      {buildPersonalizedPriorityAnalysis(courseA, courseB)}
-                    </p>
-                  </div>
-                </div>
               </div>
-            </div>
+              <p className="text-xs sm:text-sm text-slate-500 mb-3.5 sm:mb-5">
+                Conte o que achou desta análise. Sua opinião ajuda a melhorar as próximas comparações.
+              </p>
+              <label htmlFor="comparison-feedback" className="sr-only">
+                Feedback sobre a comparação
+              </label>
+              <textarea
+                id="comparison-feedback"
+                required
+                maxLength={2000}
+                rows={4}
+                value={feedbackText}
+                onChange={(e) => {
+                  setFeedbackText(e.target.value);
+                  if (feedbackStatus !== 'sending') setFeedbackStatus('idle');
+                }}
+                placeholder="Escreva seu feedback sobre a comparação aqui..."
+                className="w-full rounded-xl border border-slate-300 bg-white p-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#155dfc] focus:ring-2 focus:ring-[#155dfc]/20 transition-colors"
+              />
+              <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-3">
+                <button
+                  type="submit"
+                  disabled={feedbackStatus === 'sending' || !feedbackText.trim()}
+                  className="h-11 px-6 inline-flex items-center justify-center gap-2 text-sm font-bold text-white bg-[#070d19] hover:bg-[#1a2333] disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
+                >
+                  {feedbackStatus === 'sending' ? 'Enviando...' : 'Enviar avaliação'}
+                </button>
+                <p aria-live="polite" className="text-sm">
+                  {feedbackStatus === 'sent' && (
+                    <span className="inline-flex items-center gap-1.5 text-[#059669] font-medium">
+                      <Check className="w-4 h-4" aria-hidden="true" />
+                      Feedback enviado com sucesso! Obrigado pela sua avaliação.
+                    </span>
+                  )}
+                  {feedbackStatus === 'error' && (
+                    <span className="text-red-700">Erro ao enviar feedback. Tente novamente.</span>
+                  )}
+                </p>
+              </div>
+            </form>
           </div>
         )}
       </div>

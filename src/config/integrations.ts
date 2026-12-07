@@ -9,6 +9,8 @@ export const INTEGRATIONS_CONFIG = {
     leads: '/api/leads',
     courses: '/api/courses',
     commercialConditions: '/api/commercial-conditions',
+    compare: '/api/comparar',
+    compareFeedback: '/api/comparar/feedback',
   },
   analytics: {
     gtmId: (import.meta.env.VITE_GTM_ID as string | undefined) || '',

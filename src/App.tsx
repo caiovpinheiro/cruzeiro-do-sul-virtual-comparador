@@ -11,7 +11,6 @@ import { ObjectionBreaker } from './components/ObjectionBreaker';
 import { INTEGRATIONS_CONFIG } from './config/integrations';
 import { COURSES_CATALOG } from './data/courses';
 import type {
-  ComparisonPriorityKey,
   Course,
   LeadContext,
   QuizAnswers,
@@ -41,7 +40,6 @@ export default function App() {
   const [selectedCourseAId, setSelectedCourseAId] = useState<string>('');
   const [selectedCourseBId, setSelectedCourseBId] = useState<string>('');
   const [hasCompared, setHasCompared] = useState<boolean>(false);
-  const [selectedPriority, setSelectedPriority] = useState<ComparisonPriorityKey | ''>('');
 
   const [quizAnswers, setQuizAnswers] = useState<QuizAnswers>(DEFAULT_QUIZ_ANSWERS);
 
@@ -85,10 +83,6 @@ export default function App() {
     setPrefilledInterest(`${courseA.name} ou ${courseB.name}`);
   };
 
-  const handleSelectPriority = (priority: ComparisonPriorityKey) => {
-    setSelectedPriority(priority);
-  };
-
   const handleUpdateQuizAnswers = (next: QuizAnswers) => {
     setQuizAnswers(next);
   };
@@ -125,7 +119,6 @@ export default function App() {
     comparedCourses: comparedNames,
     recommendedCourses: recommendedCourseNames,
     preferredModality,
-    comparisonPriority: selectedPriority || undefined,
     selectedCourseInterest: prefilledInterest || undefined,
     campaignOrigin: utm.utm_campaign || 'landing_decisao_graduacao',
     utm,
@@ -156,9 +149,7 @@ export default function App() {
           courses={courses}
           selectedCourseAId={selectedCourseAId}
           selectedCourseBId={selectedCourseBId}
-          selectedPriority={selectedPriority}
           onSelectCourses={handleSelectCourses}
-          onSelectPriority={handleSelectPriority}
           onCompareExecuted={handleCompareExecuted}
           onOpenInterestModal={(course, source, customInterestLabel) =>
             setInterestPopupState({ course, source, customInterestLabel })
@@ -188,7 +179,6 @@ export default function App() {
           whatsappMessage={contextualFloatingMessage}
           utm={utm}
           comparedNames={comparedNames}
-          selectedPriority={selectedPriority}
           comparedCourseSlugs={
             hasCompared
               ? [selectedCourseAId, selectedCourseBId]
