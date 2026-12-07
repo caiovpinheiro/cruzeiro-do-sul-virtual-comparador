@@ -10,6 +10,8 @@ import type { Course } from '../src/types/course.ts';
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 const DEFAULT_MODEL = 'gpt-5.4-mini';
 const AI_TIMEOUT_MS = 45000;
+// O agente do N8N consulta a base de cursos antes de responder (cerca de 20 s).
+const N8N_TIMEOUT_MS = 60000;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CACHE_MAX = 300;
 
@@ -72,10 +74,60 @@ async function askOpenAi(apiKey: string, a: Course, b: Course): Promise<{ cursoA
   return JSON.parse(message.content);
 }
 
+function n8nCourse(course: Course) {
+  return {
+    id: course.id,
+    nome: course.name,
+    tipo: course.degreeType,
+    duracao: course.durationLabel,
+    modalidades: course.modalities,
+    area: course.knowledgeArea,
+    descricao: course.description,
+  };
+}
+
+/**
+ * Pede a comparação à automação do N8N (opção "comparar_site" do webhook).
+ * Resposta esperada: { source: "ai", cursoA: {...}, cursoB: {...} }.
+ */
+async function askN8n(url: string, a: Course, b: Course): Promise<{ cursoA?: unknown; cursoB?: unknown }> {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ opcao: 'comparar_site', cursoA: n8nCourse(a), cursoB: n8nCourse(b) }),
+    signal: AbortSignal.timeout(N8N_TIMEOUT_MS),
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`N8N ${res.status}: ${detail.slice(0, 300)}`);
+  }
+  const data = (await res.json()) as { source?: string; cursoA?: unknown; cursoB?: unknown; erro?: string };
+  if (data?.source !== 'ai' || !data.cursoA || !data.cursoB) {
+    throw new Error(`N8N sem comparação${data?.erro ? `: ${data.erro}` : ''}`);
+  }
+  return data;
+}
+
 export async function compareCourses(a: Course, b: Course): Promise<CourseComparisonResponse> {
   const key = cacheKey(a, b);
   const cached = fromCache(key);
   if (cached) return cached;
+
+  // 1º N8N (quando configurado); se falhar, OpenAI direto; por último, só o catálogo.
+  const n8nUrl = process.env.N8N_COMPARE_URL?.trim();
+  if (n8nUrl) {
+    try {
+      const parsed = await askN8n(n8nUrl, a, b);
+      const value: CourseComparisonResponse = {
+        source: 'ai',
+        courses: [mergeAiInsight(a, parsed.cursoA), mergeAiInsight(b, parsed.cursoB)],
+      };
+      saveCache(key, value);
+      return value;
+    } catch (error) {
+      console.error('Falha na comparação pelo N8N.', error instanceof Error ? error.message : error);
+    }
+  }
 
   const apiKey = process.env.OPENAI_API_KEY?.trim();
   if (!apiKey) return catalogOnly(a, b);

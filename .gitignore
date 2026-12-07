@@ -9,3 +9,6 @@ coverage/
 
 # AI Studio agent artifacts
 .aistudio/
+
+# Backups locais de workflows do N8N (contêm segredos)
+backups/

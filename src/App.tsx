@@ -65,7 +65,11 @@ export default function App() {
       .then((res) => (res.ok ? res.json() : null))
       .then((payload: { courses?: Course[] } | null) => {
         if (payload && Array.isArray(payload.courses) && payload.courses.length > 0) {
+          const ids = new Set(payload.courses.map((c) => c.id));
           setCourses(payload.courses);
+          // Seleção feita no catálogo estático antes da lista do banco chegar: limpa o que não existe mais.
+          setSelectedCourseAId((id) => (ids.has(id) ? id : ''));
+          setSelectedCourseBId((id) => (ids.has(id) ? id : ''));
         }
       })
       .catch(() => {

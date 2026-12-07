@@ -72,13 +72,13 @@ export function catalogInsight(course: Course): CourseInsight {
   return {
     ...courseFacts(course),
     estagioObrigatorio: CONSULT_TEXT,
-    areasAtuacao: course.workAreas,
-    cargos: course.careerPossibilities,
+    areasAtuacao: course.workAreas.length > 0 ? course.workAreas : [CONSULT_TEXT],
+    cargos: course.careerPossibilities.length > 0 ? course.careerPossibilities : [CONSULT_TEXT],
     mediaSalarial: CONSULT_TEXT,
     faixaSalarialInicial: CONSULT_TEXT,
     trabalhoRemoto: CONSULT_TEXT,
     setoresEmpresas: [CONSULT_TEXT],
-    perfilProfissional: course.idealStudentProfile,
+    perfilProfissional: course.idealStudentProfile || CONSULT_TEXT,
     afinidade: catalogAffinity(course),
     conhecimentos: [...course.competencies, ...course.subjects],
   };
@@ -137,9 +137,11 @@ function describeCourse(course: Course): string {
     `Modalidades: ${course.modalities.join(', ')}`,
     `Área: ${course.knowledgeArea}`,
     `Descrição: ${course.description}`,
-    `Disciplinas de exemplo: ${course.subjects.join('; ')}`,
-    `Competências: ${course.competencies.join('; ')}`,
-  ].join('\n');
+    course.subjects.length > 0 && `Disciplinas de exemplo: ${course.subjects.join('; ')}`,
+    course.competencies.length > 0 && `Competências: ${course.competencies.join('; ')}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 export function buildComparisonPrompt(courseA: Course, courseB: Course): string {
