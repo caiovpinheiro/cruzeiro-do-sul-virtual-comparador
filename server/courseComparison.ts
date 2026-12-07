@@ -1,4 +1,3 @@
-import { GoogleGenAI } from '@google/genai';
 import {
   AI_RESPONSE_SCHEMA,
   buildComparisonPrompt,
@@ -8,7 +7,8 @@ import {
 } from '../src/comparison/courseInsights.ts';
 import type { Course } from '../src/types/course.ts';
 
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
+const DEFAULT_MODEL = 'gpt-5.4-mini';
 const AI_TIMEOUT_MS = 45000;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CACHE_MAX = 300;
@@ -42,12 +42,34 @@ function catalogOnly(a: Course, b: Course): CourseComparisonResponse {
   return { source: 'catalog', courses: [catalogInsight(a), catalogInsight(b)] };
 }
 
-let client: GoogleGenAI | null = null;
-function getClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') return null;
-  if (!client) client = new GoogleGenAI({ apiKey });
-  return client;
+/** Pede ao GPT os campos de mercado e perfil, em JSON no formato do schema (modo estrito). */
+async function askOpenAi(apiKey: string, a: Course, b: Course): Promise<{ cursoA?: unknown; cursoB?: unknown }> {
+  const res = await fetch(OPENAI_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: process.env.OPENAI_MODEL?.trim() || DEFAULT_MODEL,
+      messages: [{ role: 'user', content: buildComparisonPrompt(a, b) }],
+      response_format: {
+        type: 'json_schema',
+        json_schema: { name: 'comparacao_cursos', strict: true, schema: AI_RESPONSE_SCHEMA },
+      },
+    }),
+    signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`OpenAI ${res.status}: ${detail.slice(0, 300)}`);
+  }
+  const data = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string | null; refusal?: string | null } }>;
+  };
+  const message = data.choices?.[0]?.message;
+  if (!message?.content) throw new Error(`OpenAI sem conteúdo${message?.refusal ? `: ${message.refusal}` : ''}`);
+  return JSON.parse(message.content);
 }
 
 export async function compareCourses(a: Course, b: Course): Promise<CourseComparisonResponse> {
@@ -55,21 +77,11 @@ export async function compareCourses(a: Course, b: Course): Promise<CourseCompar
   const cached = fromCache(key);
   if (cached) return cached;
 
-  const ai = getClient();
-  if (!ai) return catalogOnly(a, b);
+  const apiKey = process.env.OPENAI_API_KEY?.trim();
+  if (!apiKey) return catalogOnly(a, b);
 
   try {
-    const response = await ai.models.generateContent({
-      model: process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL,
-      contents: buildComparisonPrompt(a, b),
-      config: {
-        temperature: 0.3,
-        responseMimeType: 'application/json',
-        responseJsonSchema: AI_RESPONSE_SCHEMA,
-        abortSignal: AbortSignal.timeout(AI_TIMEOUT_MS),
-      },
-    });
-    const parsed = JSON.parse(response.text ?? '') as { cursoA?: unknown; cursoB?: unknown };
+    const parsed = await askOpenAi(apiKey, a, b);
     const value: CourseComparisonResponse = {
       source: 'ai',
       courses: [mergeAiInsight(a, parsed.cursoA), mergeAiInsight(b, parsed.cursoB)],

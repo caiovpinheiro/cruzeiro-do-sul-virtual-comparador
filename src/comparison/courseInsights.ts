@@ -3,7 +3,7 @@
  * (informações do curso, mercado de trabalho e perfil do estudante).
  *
  * Duração, tipo de formação e modalidades vêm sempre do catálogo (são fatos do curso).
- * O resto vem da IA (servidor, /api/comparar); sem IA, o catálogo preenche o que tem
+ * O resto vem da IA (OpenAI, no servidor, /api/comparar); sem IA, o catálogo preenche o que tem
  * e o que não tem vira "confirme com um consultor".
  *
  * Arquivo puro: usado pelo servidor (prompt, schema, validação) e pela página (tipos).
@@ -87,7 +87,7 @@ export function catalogInsight(course: Course): CourseInsight {
 const AFFINITY_OPTIONS = ['Exatas', 'Humanas', 'Biológicas', 'Tecnologia'];
 
 const STRING = { type: 'string' };
-const STRING_LIST = { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 6 };
+const STRING_LIST = { type: 'array', items: { type: 'string' } };
 
 const COURSE_SCHEMA = {
   type: 'object',
@@ -103,8 +103,6 @@ const COURSE_SCHEMA = {
     afinidade: {
       type: 'array',
       items: { type: 'string', enum: AFFINITY_OPTIONS },
-      minItems: 1,
-      maxItems: 4,
     },
     conhecimentos: STRING_LIST,
   },
@@ -120,13 +118,15 @@ const COURSE_SCHEMA = {
     'afinidade',
     'conhecimentos',
   ],
+  additionalProperties: false,
 };
 
-/** JSON Schema da resposta da IA: um objeto por curso, na ordem pedida. */
+/** JSON Schema da resposta da IA (modo estrito do OpenAI): um objeto por curso, na ordem pedida. */
 export const AI_RESPONSE_SCHEMA = {
   type: 'object',
   properties: { cursoA: COURSE_SCHEMA, cursoB: COURSE_SCHEMA },
   required: ['cursoA', 'cursoB'],
+  additionalProperties: false,
 };
 
 function describeCourse(course: Course): string {

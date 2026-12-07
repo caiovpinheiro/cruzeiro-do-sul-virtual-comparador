@@ -115,8 +115,8 @@ async function createServer() {
     });
   });
 
-  // Comparação para candidatos: fatos do catálogo + mercado e perfil gerados pela IA (Gemini).
-  // Sem GEMINI_API_KEY ou com falha da IA, responde só com o catálogo (a página nunca quebra).
+  // Comparação para candidatos: fatos do catálogo + mercado e perfil gerados pela IA (OpenAI).
+  // Sem OPENAI_API_KEY ou com falha da IA, responde só com o catálogo (a página nunca quebra).
   app.post('/api/comparar', async (req, res) => {
     const idA = typeof req.body?.cursoA === 'string' ? req.body.cursoA.trim() : '';
     const idB = typeof req.body?.cursoB === 'string' ? req.body.cursoB.trim() : '';
