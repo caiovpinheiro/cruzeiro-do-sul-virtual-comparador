@@ -17,8 +17,29 @@ interface CourseInterestModalProps {
   courseInterestLabel?: string;
   leadContext: LeadContext;
   source?: string;
+  /** "valores": consultar mensalidade e bolsas (padrão). "ajuda": quer ajuda para escolher o curso. */
+  intent?: 'valores' | 'ajuda';
   onClose: () => void;
 }
+
+const INTENT_COPY = {
+  valores: {
+    title: 'Consultar Valores & Bolsas',
+    subtitle: 'Preencha seus dados para desbloquear a mensalidade do curso e falar com um consultor.',
+    submit: 'Ver Valor da Mensalidade',
+    submitting: 'Consultando valores...',
+    whatsapp: (label: string) =>
+      `Olá! Tenho interesse em ${label} na Cruzeiro do Sul Virtual e gostaria de consultar valores, bolsas e condições de matrícula.`,
+  },
+  ajuda: {
+    title: 'Ajuda para escolher seu curso',
+    subtitle: 'Preencha seus dados e um consultor vai te ajudar a escolher a graduação ideal para você.',
+    submit: 'Quero falar com um consultor',
+    submitting: 'Enviando...',
+    whatsapp: (label: string) =>
+      `Olá! Quero ajuda para escolher meu curso na Cruzeiro do Sul Virtual. Estou considerando: ${label}.`,
+  },
+} as const;
 
 interface UnlockedConditions {
   monthlyFeeDisplay: string;
@@ -41,8 +62,10 @@ export function CourseInterestModal({
   courseInterestLabel,
   leadContext,
   source = 'comparator_interest_popup',
+  intent = 'valores',
   onClose,
 }: CourseInterestModalProps) {
+  const copy = INTENT_COPY[intent];
   const [name, setName] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [email, setEmail] = useState('');
@@ -205,7 +228,7 @@ export function CourseInterestModal({
     }
   };
 
-  const whatsappMessage = `Olá! Tenho interesse em ${displayCourseLabel} na Cruzeiro do Sul Virtual e gostaria de consultar valores, bolsas e condições de matrícula.`;
+  const whatsappMessage = copy.whatsapp(displayCourseLabel);
 
   return (
     <div
@@ -238,11 +261,9 @@ export function CourseInterestModal({
               id="course-interest-modal-title"
               className="font-display font-bold text-xl sm:text-[22px] text-white leading-tight"
             >
-              Consultar Valores &amp; Bolsas
+              {copy.title}
             </h3>
-            <p className="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">
-              Preencha seus dados para desbloquear a mensalidade do curso e falar com um consultor.
-            </p>
+            <p className="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">{copy.subtitle}</p>
           </div>
         </div>
 
@@ -258,8 +279,9 @@ export function CourseInterestModal({
                   Solicitação confirmada, {submittedData.studentName.split(' ')[0]}!
                 </p>
                 <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-                  Um consultor da Eduit · Cruzeiro do Sul Virtual entrará em contato pelo WhatsApp
-                  informado com os valores atualizados para {displayCourseLabel}.
+                  {intent === 'ajuda'
+                    ? 'Um consultor da Eduit · Cruzeiro do Sul Virtual entrará em contato pelo WhatsApp informado para te ajudar a escolher seu curso.'
+                    : `Um consultor da Eduit · Cruzeiro do Sul Virtual entrará em contato pelo WhatsApp informado com os valores atualizados para ${displayCourseLabel}.`}
                 </p>
               </div>
             </div>
@@ -439,7 +461,7 @@ export function CourseInterestModal({
               disabled={submitting}
               className="w-full h-12 sm:h-[52px] rounded-xl bg-[#fac800] hover:bg-[#edb200] disabled:opacity-70 text-[#070d19] font-bold text-sm sm:text-base flex items-center justify-center gap-2 transition-colors shadow-[0_8px_24px_-6px_rgba(250,200,0,0.4)] cursor-pointer"
             >
-              <span>{submitting ? 'Consultando valores...' : 'Ver Valor da Mensalidade'}</span>
+              <span>{submitting ? copy.submitting : copy.submit}</span>
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
 

@@ -1,23 +1,20 @@
 import { MessageCircle } from 'lucide-react';
-import { buildWhatsAppUrl } from '../config/integrations';
-import type { Course, UtmParams } from '../types/course';
+import type { Course } from '../types/course';
 import { trackEvent } from '../utils/tracking';
 
 interface BottomSupportSectionProps {
-  whatsappMessage: string;
-  utm: UtmParams;
   comparedNames: string[];
   onOpenValuesModal: () => void;
+  onOpenHelpModal: () => void;
   selectedPriority?: string;
   comparedCourseSlugs?: string[];
   recommendedCourse?: Course;
 }
 
 export function BottomSupportSection({
-  whatsappMessage,
-  utm,
   comparedNames,
   onOpenValuesModal,
+  onOpenHelpModal,
   selectedPriority,
   comparedCourseSlugs,
 }: BottomSupportSectionProps) {
@@ -43,23 +40,22 @@ export function BottomSupportSection({
           </div>
 
           <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row gap-2.5 sm:gap-3 shrink-0">
-            <a
-              href={buildWhatsAppUrl(whatsappMessage, utm)}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
               onClick={() => {
-                trackEvent('whatsapp_click', {
+                trackEvent('consultant_cta_click', {
                   origin: 'bottom_conversion_block_help',
                   course_a: comparedCourseSlugs?.[0] || 'none',
                   course_b: comparedCourseSlugs?.[1] || 'none',
                   priority: selectedPriority || 'none',
                 });
+                onOpenHelpModal();
               }}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:px-5 sm:py-3.5 text-sm font-bold text-[#070d19] bg-[#fac800] hover:bg-[#edb200] rounded-xl transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:px-5 sm:py-3.5 text-sm font-bold text-[#070d19] bg-[#fac800] hover:bg-[#edb200] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <MessageCircle className="w-4 h-4" aria-hidden="true" />
               Quero ajuda para escolher meu curso
-            </a>
+            </button>
 
             <button
               type="button"

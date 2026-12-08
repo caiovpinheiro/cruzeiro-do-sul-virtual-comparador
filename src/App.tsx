@@ -52,7 +52,40 @@ export default function App() {
     course: Course;
     source: string;
     customInterestLabel?: string;
+    intent?: 'valores' | 'ajuda';
   } | null>(null);
+
+  /**
+   * Abre o formulário de interesse antes do WhatsApp (bloco "Ainda está em dúvida?" e
+   * "Falar com Consultor" do topo). O curso vem da comparação, do quiz ou de um texto padrão.
+   */
+  const openInterestModal = (
+    intent: 'valores' | 'ajuda',
+    source = intent === 'ajuda' ? 'bottom_conversion_block_help' : 'bottom_conversion_block_values',
+  ) => {
+    const cA = courses.find((c) => c.id === selectedCourseAId);
+    const cB = courses.find((c) => c.id === selectedCourseBId);
+    if (hasCompared && cA && cB) {
+      setInterestPopupState({ course: cA, source, intent, customInterestLabel: `${cA.name} ou ${cB.name}` });
+      return;
+    }
+    const firstRecommended =
+      recommendedCourseNames.length > 0
+        ? courses.find((c) => c.name === recommendedCourseNames[0])
+        : undefined;
+    const fallbackCourse = firstRecommended || courses[0];
+    if (!fallbackCourse) return;
+    setInterestPopupState({
+      course: fallbackCourse,
+      source,
+      intent,
+      customInterestLabel: firstRecommended
+        ? firstRecommended.name
+        : intent === 'ajuda'
+          ? 'Ainda estou escolhendo meu curso'
+          : 'Graduação Cruzeiro do Sul Virtual',
+    });
+  };
 
   // Track initial page_view and hydrate from /api/courses when available
   useEffect(() => {
@@ -109,7 +142,7 @@ export default function App() {
 
   const handleSimpleConsultantClick = (source: string) => {
     trackEvent('consultant_cta_click', { origin: source });
-    scrollToSection('contato-consultor');
+    openInterestModal('ajuda', source);
   };
 
   const comparedNames = useMemo(() => {
@@ -180,8 +213,6 @@ export default function App() {
         <ObjectionBreaker onRequestConsultation={handleRequestConsultation} />
 
         <BottomSupportSection
-          whatsappMessage={contextualFloatingMessage}
-          utm={utm}
           comparedNames={comparedNames}
           comparedCourseSlugs={
             hasCompared
@@ -190,32 +221,8 @@ export default function App() {
                   .filter((s): s is string => Boolean(s))
               : []
           }
-          onOpenValuesModal={() => {
-            const cA = courses.find((c) => c.id === selectedCourseAId);
-            const cB = courses.find((c) => c.id === selectedCourseBId);
-            if (hasCompared && cA && cB) {
-              setInterestPopupState({
-                course: cA,
-                source: 'bottom_conversion_block_values',
-                customInterestLabel: `${cA.name} ou ${cB.name}`,
-              });
-              return;
-            }
-            const firstRecommended =
-              recommendedCourseNames.length > 0
-                ? courses.find((c) => c.name === recommendedCourseNames[0])
-                : undefined;
-            const fallbackCourse = firstRecommended || courses[0];
-            if (fallbackCourse) {
-              setInterestPopupState({
-                course: fallbackCourse,
-                source: 'bottom_conversion_block_values',
-                customInterestLabel: firstRecommended
-                  ? firstRecommended.name
-                  : 'Graduação Cruzeiro do Sul Virtual',
-              });
-            }
-          }}
+          onOpenValuesModal={() => openInterestModal('valores')}
+          onOpenHelpModal={() => openInterestModal('ajuda')}
         />
       </main>
 
@@ -230,6 +237,7 @@ export default function App() {
         course={interestPopupState?.course ?? null}
         courseInterestLabel={interestPopupState?.customInterestLabel}
         source={interestPopupState?.source}
+        intent={interestPopupState?.intent}
         leadContext={leadContext}
         onClose={() => setInterestPopupState(null)}
       />
