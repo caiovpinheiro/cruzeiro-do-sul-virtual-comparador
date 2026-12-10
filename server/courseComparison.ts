@@ -18,8 +18,9 @@ const CACHE_MAX = 300;
 // Mesma dupla de cursos devolve a mesma resposta por 24 h (custo e tempo da IA).
 const cache = new Map<string, { at: number; value: CourseComparisonResponse }>();
 
+// "v2": formato com áreas, perfil, afinidade e conhecimentos detalhados.
 function cacheKey(a: Course, b: Course) {
-  return `${a.id}|${b.id}`;
+  return `v2|${a.id}|${b.id}`;
 }
 
 function fromCache(key: string): CourseComparisonResponse | null {
@@ -83,6 +84,8 @@ function n8nCourse(course: Course) {
     modalidades: course.modalities,
     area: course.knowledgeArea,
     descricao: course.description,
+    competencias: course.competencies,
+    areasAtuacao: course.workAreas,
   };
 }
 

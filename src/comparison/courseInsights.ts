@@ -10,6 +10,29 @@
  */
 import type { Course, QuizAreaKey } from '../types/course';
 
+export interface AreaAtuacaoDetalhe {
+  area: string;
+  /** O que o profissional faz nessa área. */
+  descricao: string;
+}
+
+export interface ConhecimentoDetalhe {
+  conhecimento: string;
+  /** Para que serve na profissão. */
+  aplicacao: string;
+}
+
+export interface AfinidadeNivel {
+  area: string;
+  /** 1 = muito baixa … 5 = muito alta. */
+  nivel: number;
+}
+
+/** As 5 grandes áreas da afinidade, na ordem em que a página mostra. */
+export const AFINIDADE_AREAS = ['Gestão e negócios', 'Humanas e sociais', 'Exatas', 'Tecnologia', 'Biológicas'];
+
+export const AFINIDADE_ROTULOS = ['', 'Muito baixa', 'Baixa', 'Moderada', 'Alta', 'Muito alta'];
+
 export interface CourseInsight {
   courseId: string;
   // 1. Informações sobre o curso
@@ -24,10 +47,20 @@ export interface CourseInsight {
   faixaSalarialInicial: string;
   trabalhoRemoto: string;
   setoresEmpresas: string[];
+  /** Frase de abertura das áreas de atuação (vazia sem IA). */
+  resumoMercado: string;
+  /** Áreas com "o que o profissional faz" (sem IA: só o nome, descrição vazia). */
+  areasAtuacaoDetalhe: AreaAtuacaoDetalhe[];
   // 3. Perfil do estudante
   perfilProfissional: string;
+  /** "Boa opção para pessoas que…" (vazia sem IA: a página usa perfilProfissional). */
+  indicadoPara: string[];
   afinidade: string[];
+  /** As 5 áreas com nível 1–5 (vazia sem IA: a página usa afinidade). */
+  afinidadeNiveis: AfinidadeNivel[];
   conhecimentos: string[];
+  /** Conhecimento com aplicação profissional (sem IA: só o nome, aplicação vazia). */
+  conhecimentosDetalhe: ConhecimentoDetalhe[];
 }
 
 export interface CourseComparisonResponse {
@@ -69,10 +102,17 @@ function courseFacts(course: Course) {
 
 /** Comparação só com o catálogo (sem IA ou quando a IA falha). */
 export function catalogInsight(course: Course): CourseInsight {
+  const areasAtuacao = course.workAreas.length > 0 ? course.workAreas : [CONSULT_TEXT];
+  const conhecimentos = [...course.competencies, ...course.subjects];
   return {
     ...courseFacts(course),
     estagioObrigatorio: CONSULT_TEXT,
-    areasAtuacao: course.workAreas.length > 0 ? course.workAreas : [CONSULT_TEXT],
+    resumoMercado: '',
+    areasAtuacao,
+    areasAtuacaoDetalhe: areasAtuacao.map((area) => ({ area, descricao: '' })),
+    indicadoPara: [],
+    afinidadeNiveis: [],
+    conhecimentosDetalhe: conhecimentos.map((conhecimento) => ({ conhecimento, aplicacao: '' })),
     cargos: course.careerPossibilities.length > 0 ? course.careerPossibilities : [CONSULT_TEXT],
     mediaSalarial: CONSULT_TEXT,
     faixaSalarialInicial: CONSULT_TEXT,
@@ -80,7 +120,7 @@ export function catalogInsight(course: Course): CourseInsight {
     setoresEmpresas: [CONSULT_TEXT],
     perfilProfissional: course.idealStudentProfile || CONSULT_TEXT,
     afinidade: catalogAffinity(course),
-    conhecimentos: [...course.competencies, ...course.subjects],
+    conhecimentos,
   };
 }
 
@@ -187,21 +227,79 @@ function cleanList(value: unknown, fallback: string[], maxItems = 6): string[] {
 }
 
 /** Junta os fatos do catálogo com o que a IA devolveu; campo inválido cai no catálogo. */
+function cleanPairs<K extends string, V extends string>(
+  value: unknown,
+  key: K,
+  valueKey: V,
+  fallback: Array<Record<K | V, string>>,
+  maxItems: number,
+): Array<Record<K | V, string>> {
+  if (!Array.isArray(value)) return fallback;
+  const items = value
+    .map((item) => {
+      const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+      return { [key]: cleanText(obj[key], '', 120), [valueKey]: cleanText(obj[valueKey], '', 240) } as Record<
+        K | V,
+        string
+      >;
+    })
+    .filter((item) => item[key])
+    .slice(0, maxItems);
+  return items.length > 0 ? items : fallback;
+}
+
+function cleanLevels(value: unknown): AfinidadeNivel[] {
+  if (!Array.isArray(value)) return [];
+  const levels = new Map<string, number>();
+  for (const item of value) {
+    const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+    const area = cleanText(obj.area, '');
+    const nivel = Math.round(Number(obj.nivel));
+    if (AFINIDADE_AREAS.includes(area) && nivel >= 1 && nivel <= 5) levels.set(area, nivel);
+  }
+  if (levels.size === 0) return [];
+  return AFINIDADE_AREAS.map((area) => ({ area, nivel: levels.get(area) ?? 1 }));
+}
+
+/**
+ * Junta os fatos do catálogo com o que a IA devolveu; campo inválido cai no catálogo.
+ * Aceita o formato v2 do N8N (areasAtuacaoDetalhe, indicadoPara, afinidadeNiveis, conhecimentosDetalhe)
+ * e o formato antigo (só listas de textos).
+ */
 export function mergeAiInsight(course: Course, ai: unknown): CourseInsight {
   const base = catalogInsight(course);
   const a = (ai && typeof ai === 'object' ? ai : {}) as Record<string, unknown>;
   const afinidade = cleanList(a.afinidade, base.afinidade, 4).filter((x) => AFFINITY_OPTIONS.includes(x));
+  const areasAtuacao = cleanList(a.areasAtuacao, base.areasAtuacao);
+  const conhecimentos = cleanList(a.conhecimentos, base.conhecimentos, 12);
   return {
     ...courseFacts(course),
     estagioObrigatorio: cleanText(a.estagioObrigatorio, base.estagioObrigatorio),
-    areasAtuacao: cleanList(a.areasAtuacao, base.areasAtuacao),
+    resumoMercado: cleanText(a.resumoMercado, '', 300),
+    areasAtuacao,
+    areasAtuacaoDetalhe: cleanPairs(
+      a.areasAtuacaoDetalhe,
+      'area',
+      'descricao',
+      areasAtuacao.map((area) => ({ area, descricao: '' })),
+      6,
+    ),
     cargos: cleanList(a.cargos, base.cargos),
     mediaSalarial: cleanText(a.mediaSalarial, base.mediaSalarial, 160),
     faixaSalarialInicial: cleanText(a.faixaSalarialInicial, base.faixaSalarialInicial, 160),
     trabalhoRemoto: cleanText(a.trabalhoRemoto, base.trabalhoRemoto),
     setoresEmpresas: cleanList(a.setoresEmpresas, base.setoresEmpresas),
     perfilProfissional: cleanText(a.perfilProfissional, base.perfilProfissional, 600),
+    indicadoPara: cleanList(a.indicadoPara, [], 6),
     afinidade: afinidade.length > 0 ? afinidade : base.afinidade,
-    conhecimentos: cleanList(a.conhecimentos, base.conhecimentos),
+    afinidadeNiveis: cleanLevels(a.afinidadeNiveis),
+    conhecimentos,
+    conhecimentosDetalhe: cleanPairs(
+      a.conhecimentosDetalhe,
+      'conhecimento',
+      'aplicacao',
+      conhecimentos.map((conhecimento) => ({ conhecimento, aplicacao: '' })),
+      12,
+    ),
   };
 }

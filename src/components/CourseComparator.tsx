@@ -14,7 +14,12 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CourseComparisonResponse, CourseInsight } from '../comparison/courseInsights';
+import {
+  AFINIDADE_ROTULOS,
+  type AfinidadeNivel,
+  type CourseComparisonResponse,
+  type CourseInsight,
+} from '../comparison/courseInsights';
 import { buildWhatsAppUrl } from '../config/integrations';
 import type { Course, UtmParams } from '../types/course';
 import { requestCourseComparison } from '../utils/aiComparison';
@@ -37,7 +42,18 @@ interface ComparedResult {
   response: CourseComparisonResponse;
 }
 
-type CellValue = string | string[];
+/** Item com título e explicação (ex.: área → o que o profissional faz). */
+interface PairItem {
+  title: string;
+  text: string;
+}
+
+type CellValue =
+  | string
+  | string[]
+  | { kind: 'list'; intro?: string; items: string[] }
+  | { kind: 'pairs'; intro?: string; items: PairItem[] }
+  | { kind: 'levels'; items: AfinidadeNivel[] };
 
 interface ComparisonRow {
   criterion: string;
@@ -66,7 +82,14 @@ const COMPARISON_BLOCKS: ComparisonBlock[] = [
     title: 'Mercado de trabalho',
     icon: Briefcase,
     rows: [
-      { criterion: 'Principais áreas de atuação', value: (i) => i.areasAtuacao },
+      {
+        criterion: 'Principais áreas de atuação',
+        value: (i) => ({
+          kind: 'pairs',
+          intro: i.resumoMercado || undefined,
+          items: i.areasAtuacaoDetalhe.map((a) => ({ title: a.area, text: a.descricao })),
+        }),
+      },
       { criterion: 'Cargos que pode ocupar', value: (i) => i.cargos },
       { criterion: 'Média salarial', value: (i) => i.mediaSalarial },
       { criterion: 'Salário em início de carreira', value: (i) => i.faixaSalarialInicial },
@@ -78,31 +101,119 @@ const COMPARISON_BLOCKS: ComparisonBlock[] = [
     title: 'Perfil do estudante',
     icon: UserCheck,
     rows: [
-      { criterion: 'Perfil profissional', value: (i) => i.perfilProfissional },
-      { criterion: 'Afinidade', value: (i) => i.afinidade.join(' · ') },
-      { criterion: 'Conhecimentos desenvolvidos', value: (i) => i.conhecimentos },
+      {
+        criterion: 'Para quem o curso é indicado',
+        value: (i) =>
+          i.indicadoPara.length > 0
+            ? { kind: 'list', intro: 'Boa opção para pessoas que:', items: i.indicadoPara }
+            : i.perfilProfissional,
+      },
+      {
+        criterion: 'Afinidade com áreas do conhecimento',
+        value: (i) =>
+          i.afinidadeNiveis.length > 0 ? { kind: 'levels', items: i.afinidadeNiveis } : i.afinidade.join(' · '),
+      },
+      {
+        criterion: 'Conhecimentos desenvolvidos',
+        value: (i) => ({
+          kind: 'pairs',
+          items: i.conhecimentosDetalhe.map((c) => ({ title: c.conhecimento, text: c.aplicacao })),
+        }),
+      },
     ],
   },
 ];
 
-function CellContent({ value, variant }: { value: CellValue; variant: 'a' | 'b' }) {
+function Bullets({ items, variant }: { items: string[]; variant: 'a' | 'b' }) {
   const bulletColor = variant === 'a' ? 'bg-[#155dfc]' : 'bg-[#059669]';
-  if (Array.isArray(value)) {
-    return (
-      <ul className="space-y-1">
-        {value.map((item) => (
-          <li
-            key={item}
-            className="flex items-start gap-2 text-xs sm:text-[13px] text-slate-600 leading-snug"
+  return (
+    <ul className="space-y-1">
+      {items.map((item, idx) => (
+        <li
+          key={`${idx}-${item}`}
+          className="flex items-start gap-2 text-xs sm:text-[13px] text-slate-600 leading-snug"
+        >
+          <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full ${bulletColor} shrink-0 mt-1.5`} />
+          <span>{item}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Intro({ text }: { text?: string }) {
+  if (!text) return null;
+  return <p className="text-xs sm:text-[13px] text-slate-700 leading-relaxed mb-2">{text}</p>;
+}
+
+/** Barras de 5 segmentos: intensidade de contato com cada área durante a graduação. */
+function AffinityLevels({ items, variant }: { items: AfinidadeNivel[]; variant: 'a' | 'b' }) {
+  const fill = variant === 'a' ? 'bg-[#155dfc]' : 'bg-[#059669]';
+  return (
+    <ul className="space-y-2">
+      {items.map(({ area, nivel }) => (
+        <li key={area}>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-xs sm:text-[13px] font-semibold text-slate-700">{area}</span>
+            <span className="text-[11px] text-slate-500">{AFINIDADE_ROTULOS[nivel]}</span>
+          </div>
+          <div
+            className="mt-1 grid grid-cols-5 gap-1"
+            role="img"
+            aria-label={`${area}: ${AFINIDADE_ROTULOS[nivel]} (${nivel} de 5)`}
           >
-            <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full ${bulletColor} shrink-0 mt-1.5`} />
-            <span>{item}</span>
-          </li>
-        ))}
-      </ul>
+            {[1, 2, 3, 4, 5].map((step) => (
+              <span key={step} className={`h-1.5 rounded-full ${step <= nivel ? fill : 'bg-slate-200'}`} />
+            ))}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function CellContent({ value, variant }: { value: CellValue; variant: 'a' | 'b' }) {
+  if (typeof value === 'string') {
+    return <p className="text-xs sm:text-[13px] text-slate-700 leading-relaxed">{value}</p>;
+  }
+  if (Array.isArray(value)) {
+    return <Bullets items={value} variant={variant} />;
+  }
+  if (value.kind === 'levels') {
+    return <AffinityLevels items={value.items} variant={variant} />;
+  }
+  if (value.kind === 'list') {
+    return (
+      <>
+        <Intro text={value.intro} />
+        <Bullets items={value.items} variant={variant} />
+      </>
     );
   }
-  return <p className="text-xs sm:text-[13px] text-slate-700 leading-relaxed">{value}</p>;
+  // Pares título + explicação; sem explicação (só catálogo), vira lista simples.
+  const hasText = value.items.some((item) => item.text);
+  if (!hasText) {
+    return (
+      <>
+        <Intro text={value.intro} />
+        <Bullets items={value.items.map((item) => item.title)} variant={variant} />
+      </>
+    );
+  }
+  const titleColor = variant === 'a' ? 'text-[#155dfc]' : 'text-[#059669]';
+  return (
+    <>
+      <Intro text={value.intro} />
+      <dl className="divide-y divide-slate-200/80">
+        {value.items.map((item, idx) => (
+          <div key={`${idx}-${item.title}`} className="py-1.5 first:pt-0 last:pb-0">
+            <dt className={`text-xs sm:text-[13px] font-semibold ${titleColor}`}>{item.title}</dt>
+            {item.text && <dd className="text-xs sm:text-[13px] text-slate-600 leading-snug">{item.text}</dd>}
+          </div>
+        ))}
+      </dl>
+    </>
+  );
 }
 
 function SearchableCourseSelect({
