@@ -7,6 +7,7 @@ import {
   ChevronDown,
   GraduationCap,
   Info,
+  Lock,
   MessageCircle,
   Search,
   UserCheck,
@@ -32,6 +33,11 @@ interface CourseComparatorProps {
   onSelectCourses: (idA: string, idB: string) => void;
   onCompareExecuted: (courseA: Course, courseB: Course) => void;
   onOpenInterestModal: (course: Course, source: string, customInterestLabel?: string) => void;
+  /** Mercado de trabalho e perfil do estudante ficam com blur até o candidato preencher o formulário. */
+  isUnlocked: boolean;
+  /** Nome informado no formulário (para a mensagem do WhatsApp). */
+  leadName?: string;
+  onRequestUnlock: (courseA: Course, courseB: Course) => void;
   utm: UtmParams;
   hasCompared: boolean;
 }
@@ -380,6 +386,9 @@ export function CourseComparator({
   onSelectCourses,
   onCompareExecuted,
   onOpenInterestModal,
+  isUnlocked,
+  leadName,
+  onRequestUnlock,
   utm,
   hasCompared,
 }: CourseComparatorProps) {
@@ -439,6 +448,11 @@ export function CourseComparator({
     }
   };
 
+  const buildEnrollmentMessage = (cA: Course, cB: Course): string => {
+    const firstName = leadName?.trim().split(/\s+/)[0];
+    return `Olá!${firstName ? ` Sou ${firstName}.` : ''} Comparei ${cA.name} e ${cB.name} no comparador da Cruzeiro do Sul Virtual e quero seguir com a inscrição.`;
+  };
+
   const buildContextualComparisonMessage = (cA: Course, cB: Course): string =>
     `Olá! Estou comparando ${cA.name} e ${cB.name} na Cruzeiro do Sul Virtual. Gostaria de entender melhor as diferenças e consultar as condições de matrícula.`;
 
@@ -448,6 +462,60 @@ export function CourseComparator({
   };
 
   const showResults = Boolean(hasCompared && compared) && !isLoadingComparison;
+
+  const renderBlock = (block: ComparisonBlock, response: CourseComparisonResponse) => {
+    const BlockIcon = block.icon;
+    return (
+      <div key={block.title} className="border-b border-slate-200 last:border-b-0">
+        <div className="px-4 sm:px-6 py-3 bg-[#eef4ff] flex items-center gap-2">
+          <BlockIcon className="w-4 h-4 text-[#155dfc] shrink-0" aria-hidden="true" />
+          <h4 className="font-display font-bold text-sm sm:text-base text-[#070d19]">
+            {block.title}
+          </h4>
+        </div>
+
+        {/* Mobile: critério por critério, um curso embaixo do outro */}
+        <div className="md:hidden divide-y divide-slate-200">
+          {block.rows.map((row) => (
+            <div key={row.criterion} className="p-3 space-y-2">
+              <p className="text-xs font-bold text-[#070d19]">{row.criterion}</p>
+              {header.map(({ course, color, variant }, idx) => (
+                <div key={course.id} className="bg-[#f8fafc] rounded-xl p-2.5 border border-slate-200/80">
+                  <p className={`text-[11px] font-bold mb-1 ${color}`}>{course.name}</p>
+                  <CellContent value={row.value(response.courses[idx])} variant={variant} />
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+
+        {/* Desktop: tabela lado a lado */}
+        <table className="hidden md:table w-full text-left border-collapse table-fixed">
+          <caption className="sr-only">{block.title}</caption>
+          <colgroup>
+            <col className="w-[22%]" />
+            <col className="w-[39%]" />
+            <col className="w-[39%]" />
+          </colgroup>
+          <tbody className="divide-y divide-slate-200">
+            {block.rows.map((row) => (
+              <tr key={row.criterion} className="align-top hover:bg-slate-50/40">
+                <th scope="row" className="py-4 px-6 font-semibold text-sm text-[#070d19]">
+                  {row.criterion}
+                </th>
+                {header.map(({ course, variant }, idx) => (
+                  <td key={course.id} className="py-4 px-6 border-l border-slate-200">
+                    <CellContent value={row.value(response.courses[idx])} variant={variant} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  };
+
 
   const header = useMemo(
     () =>
@@ -625,58 +693,51 @@ export function CourseComparator({
                 ))}
               </div>
 
-              {COMPARISON_BLOCKS.map((block) => {
-                const BlockIcon = block.icon;
-                return (
-                  <div key={block.title} className="border-b border-slate-200 last:border-b-0">
-                    <div className="px-4 sm:px-6 py-3 bg-[#eef4ff] flex items-center gap-2">
-                      <BlockIcon className="w-4 h-4 text-[#155dfc] shrink-0" aria-hidden="true" />
-                      <h4 className="font-display font-bold text-sm sm:text-base text-[#070d19]">
-                        {block.title}
-                      </h4>
-                    </div>
+              {renderBlock(COMPARISON_BLOCKS[0], compared.response)}
 
-                    {/* Mobile: critério por critério, um curso embaixo do outro */}
-                    <div className="md:hidden divide-y divide-slate-200">
-                      {block.rows.map((row) => (
-                        <div key={row.criterion} className="p-3 space-y-2">
-                          <p className="text-xs font-bold text-[#070d19]">{row.criterion}</p>
-                          {header.map(({ course, color, variant }, idx) => (
-                            <div key={course.id} className="bg-[#f8fafc] rounded-xl p-2.5 border border-slate-200/80">
-                              <p className={`text-[11px] font-bold mb-1 ${color}`}>{course.name}</p>
-                              <CellContent value={row.value(compared.response.courses[idx])} variant={variant} />
-                            </div>
-                          ))}
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Desktop: tabela lado a lado */}
-                    <table className="hidden md:table w-full text-left border-collapse table-fixed">
-                      <caption className="sr-only">{block.title}</caption>
-                      <colgroup>
-                        <col className="w-[22%]" />
-                        <col className="w-[39%]" />
-                        <col className="w-[39%]" />
-                      </colgroup>
-                      <tbody className="divide-y divide-slate-200">
-                        {block.rows.map((row) => (
-                          <tr key={row.criterion} className="align-top hover:bg-slate-50/40">
-                            <th scope="row" className="py-4 px-6 font-semibold text-sm text-[#070d19]">
-                              {row.criterion}
-                            </th>
-                            {header.map(({ course, variant }, idx) => (
-                              <td key={course.id} className="py-4 px-6 border-l border-slate-200">
-                                <CellContent value={row.value(compared.response.courses[idx])} variant={variant} />
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+              {isUnlocked ? (
+                COMPARISON_BLOCKS.slice(1).map((block) => renderBlock(block, compared.response))
+              ) : (
+                <div className="relative">
+                  {/* Prévia com blur: só para mostrar que há mais conteúdo; não é lida nem focável. */}
+                  <div
+                    aria-hidden="true"
+                    inert
+                    className="max-h-[300px] sm:max-h-[280px] overflow-hidden blur-[5px] select-none pointer-events-none"
+                  >
+                    {COMPARISON_BLOCKS.slice(1).map((block) => renderBlock(block, compared.response))}
                   </div>
-                );
-              })}
+                  <div className="absolute inset-0 bg-gradient-to-b from-white/30 via-white/60 to-white" />
+                  <div className="absolute inset-0 flex items-center justify-center px-4 py-3">
+                    <div className="w-full max-w-md bg-white/95 backdrop-blur-sm border border-slate-200 rounded-2xl shadow-xl p-5 sm:p-6 text-center">
+                      <div className="w-10 h-10 mx-auto rounded-xl bg-[#eef4ff] text-[#155dfc] flex items-center justify-center">
+                        <Lock className="w-5 h-5" aria-hidden="true" />
+                      </div>
+                      <p className="font-display font-bold text-base sm:text-lg text-[#070d19] mt-3">
+                        Veja a comparação completa
+                      </p>
+                      <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                        Mercado de trabalho, salários, trabalho remoto e perfil do estudante de{' '}
+                        {compared.courseA.name} e {compared.courseB.name}.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          trackEvent('comparator_unlock_click', {
+                            course_a: compared.courseA.slug,
+                            course_b: compared.courseB.slug,
+                          });
+                          onRequestUnlock(compared.courseA, compared.courseB);
+                        }}
+                        className="mt-4 w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-[#070d19] bg-[#fac800] hover:bg-[#edb200] rounded-xl transition-colors cursor-pointer"
+                      >
+                        Ver mais
+                        <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="px-4 sm:px-6 py-3 sm:py-4 bg-slate-50 border-t border-slate-200 flex items-start gap-2 text-xs text-slate-600">
                 <Info className="w-4 h-4 text-[#155dfc] shrink-0 mt-0.5" aria-hidden="true" />
@@ -688,58 +749,92 @@ export function CourseComparator({
               </div>
             </div>
 
-            {/* Unified Post-Comparison Dark Navy Card */}
-            <div className="bg-[#070d19] text-white rounded-2xl border border-slate-800 p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5 sm:gap-5">
-              <div>
-                <h4 className="font-display font-bold text-base sm:text-xl text-white">
-                  Gostou de algum desses cursos?
-                </h4>
-                <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-                  Garanta bolsas com desconto ou fale diretamente com um consultor.
-                </p>
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-2.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    trackEvent('consultant_cta_click', {
-                      origin: 'comparator_post_table_scholarship',
-                      course_a: compared.courseA.slug,
-                      course_b: compared.courseB.slug,
-                    });
-                    onOpenInterestModal(
-                      compared.courseA,
-                      'comparator_post_table_scholarship',
-                      `${compared.courseA.name} ou ${compared.courseB.name}`,
-                    );
-                  }}
-                  className="px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-bold text-[#070d19] bg-[#fac800] hover:bg-[#edb200] rounded-xl transition-colors text-center whitespace-nowrap cursor-pointer"
-                >
-                  Garanta bolsas com desconto
-                </button>
-
+            {isUnlocked ? (
+              /* Fim da comparação liberada: o pedido do formulário segue para o WhatsApp. */
+              <div className="bg-[#070d19] text-white rounded-2xl border border-slate-800 p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5 sm:gap-5">
+                <div>
+                  <h4 className="font-display font-bold text-base sm:text-xl text-white">
+                    {leadName ? `Pronto para o próximo passo, ${leadName}?` : 'Pronto para o próximo passo?'}
+                  </h4>
+                  <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
+                    Um consultor da Cruzeiro do Sul Virtual continua com você pelo WhatsApp, com bolsas e
+                    condições para {compared.courseA.name} ou {compared.courseB.name}.
+                  </p>
+                </div>
                 <a
-                  href={buildWhatsAppUrl(
-                    buildContextualComparisonMessage(compared.courseA, compared.courseB),
-                    utm,
-                  )}
+                  href={buildWhatsAppUrl(buildEnrollmentMessage(compared.courseA, compared.courseB), utm)}
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => {
+                    trackEvent('comparator_enrollment_click', {
+                      course_a: compared.courseA.slug,
+                      course_b: compared.courseB.slug,
+                    });
                     trackEvent('whatsapp_click', {
-                      origin: 'comparator_post_table_wpp',
+                      origin: 'comparator_enrollment',
                       course_a: compared.courseA.slug,
                       course_b: compared.courseB.slug,
                     });
                   }}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-bold text-[#070d19] bg-white hover:bg-slate-100 rounded-xl transition-colors text-center whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3 sm:py-3.5 text-sm sm:text-base font-bold text-[#070d19] bg-[#fac800] hover:bg-[#edb200] rounded-xl transition-colors text-center whitespace-nowrap shrink-0"
                 >
-                  <MessageCircle className="w-4 h-4 text-[#16a34a] shrink-0" aria-hidden="true" />
-                  Fale com o consultor
+                  <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  Vamos seguir com a inscrição
                 </a>
               </div>
-            </div>
+            ) : (
+              <div className="bg-[#070d19] text-white rounded-2xl border border-slate-800 p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5 sm:gap-5">
+                <div>
+                  <h4 className="font-display font-bold text-base sm:text-xl text-white">
+                    Gostou de algum desses cursos?
+                  </h4>
+                  <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
+                    Garanta bolsas com desconto ou fale diretamente com um consultor.
+                  </p>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      trackEvent('consultant_cta_click', {
+                        origin: 'comparator_post_table_scholarship',
+                        course_a: compared.courseA.slug,
+                        course_b: compared.courseB.slug,
+                      });
+                      onOpenInterestModal(
+                        compared.courseA,
+                        'comparator_post_table_scholarship',
+                        `${compared.courseA.name} ou ${compared.courseB.name}`,
+                      );
+                    }}
+                    className="px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-bold text-[#070d19] bg-[#fac800] hover:bg-[#edb200] rounded-xl transition-colors text-center whitespace-nowrap cursor-pointer"
+                  >
+                    Garanta bolsas com desconto
+                  </button>
+
+                  <a
+                    href={buildWhatsAppUrl(
+                      buildContextualComparisonMessage(compared.courseA, compared.courseB),
+                      utm,
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => {
+                      trackEvent('whatsapp_click', {
+                        origin: 'comparator_post_table_wpp',
+                        course_a: compared.courseA.slug,
+                        course_b: compared.courseB.slug,
+                      });
+                    }}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-bold text-[#070d19] bg-white hover:bg-slate-100 rounded-xl transition-colors text-center whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-4 h-4 text-[#16a34a] shrink-0" aria-hidden="true" />
+                    Fale com o consultor
+                  </a>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

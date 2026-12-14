@@ -17,9 +17,18 @@ interface CourseInterestModalProps {
   courseInterestLabel?: string;
   leadContext: LeadContext;
   source?: string;
-  /** "valores": consultar mensalidade e bolsas (padrão). "ajuda": quer ajuda para escolher o curso. */
-  intent?: 'valores' | 'ajuda';
+  /**
+   * "valores": consultar mensalidade e bolsas (padrão). "ajuda": quer ajuda para escolher o curso.
+   * "comparar": libera a comparação completa; ao enviar, chama onLeadCaptured e fecha (sem WhatsApp).
+   */
+  intent?: 'valores' | 'ajuda' | 'comparar';
+  onLeadCaptured?: (lead: CapturedLead) => void;
   onClose: () => void;
+}
+
+export interface CapturedLead {
+  name: string;
+  whatsapp: string;
 }
 
 const INTENT_COPY = {
@@ -30,6 +39,14 @@ const INTENT_COPY = {
     submitting: 'Consultando valores...',
     whatsapp: (label: string) =>
       `Olá! Tenho interesse em ${label} na Cruzeiro do Sul Virtual e gostaria de consultar valores, bolsas e condições de matrícula.`,
+  },
+  comparar: {
+    title: 'Veja a comparação completa',
+    subtitle: '',
+    submit: 'Liberar comparação completa',
+    submitting: 'Liberando...',
+    whatsapp: (label: string) =>
+      `Olá! Comparei ${label} no comparador da Cruzeiro do Sul Virtual e quero seguir com a inscrição.`,
   },
   ajuda: {
     title: 'Ajuda para escolher seu curso',
@@ -63,6 +80,7 @@ export function CourseInterestModal({
   leadContext,
   source = 'comparator_interest_popup',
   intent = 'valores',
+  onLeadCaptured,
   onClose,
 }: CourseInterestModalProps) {
   const copy = INTENT_COPY[intent];
@@ -203,6 +221,21 @@ export function CourseInterestModal({
           apiData?.scholarshipsAndDiscounts || course.commercialInfo.scholarshipsAndDiscounts,
       };
 
+      if (intent === 'comparar') {
+        // Libera a comparação na mesma tela; o WhatsApp fica para o botão do fim da página.
+        trackEvent('generate_lead', {
+          course_interest: displayCourseLabel,
+          course_slug: course.slug,
+          origin: source,
+          has_comparison: true,
+          has_quiz: leadContext.recommendedCourses.length > 0,
+          preferred_modality: leadContext.preferredModality || 'unspecified',
+        });
+        onLeadCaptured?.({ name: trimmedName, whatsapp: digitsPhone });
+        onClose();
+        return;
+      }
+
       setSubmittedData({
         leadId: leadData.leadId || 'registrado',
         studentName: trimmedName,
@@ -263,7 +296,9 @@ export function CourseInterestModal({
             >
               {copy.title}
             </h3>
-            <p className="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">{copy.subtitle}</p>
+            {copy.subtitle && (
+              <p className="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">{copy.subtitle}</p>
+            )}
           </div>
         </div>
 
@@ -465,21 +500,23 @@ export function CourseInterestModal({
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>
 
-            <a
-              href={buildWhatsAppUrl(whatsappMessage, leadContext.utm)}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() =>
-                trackEvent('whatsapp_click', {
-                  origin: 'course_interest_popup_direct_consultant',
-                  course_slug: course.slug,
-                })
-              }
-              className="w-full h-11 rounded-xl bg-[#0b1329] hover:bg-[#15203b] border border-slate-700/80 text-slate-100 hover:text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
-            >
-              <MessageCircle className="w-4 h-4 text-[#25d366]" aria-hidden="true" />
-              Falar com consultor
-            </a>
+            {intent !== 'comparar' && (
+              <a
+                href={buildWhatsAppUrl(whatsappMessage, leadContext.utm)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() =>
+                  trackEvent('whatsapp_click', {
+                    origin: 'course_interest_popup_direct_consultant',
+                    course_slug: course.slug,
+                  })
+                }
+                className="w-full h-11 rounded-xl bg-[#0b1329] hover:bg-[#15203b] border border-slate-700/80 text-slate-100 hover:text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+              >
+                <MessageCircle className="w-4 h-4 text-[#25d366]" aria-hidden="true" />
+                Falar com consultor
+              </a>
+            )}
 
             <div className="pt-1 flex items-center justify-center gap-2 text-xs text-slate-400">
               <ShieldCheck className="w-4 h-4 text-[#fac800] shrink-0" aria-hidden="true" />

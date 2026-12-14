@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { BottomSupportSection } from './components/BottomSupportSection';
 import { CourseComparator } from './components/CourseComparator';
 import { CourseFinderQuiz } from './components/CourseFinderQuiz';
-import { CourseInterestModal } from './components/CourseInterestModal';
+import { CourseInterestModal, type CapturedLead } from './components/CourseInterestModal';
 import { FloatingConversionBar } from './components/FloatingConversionBar';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
@@ -33,6 +33,8 @@ function scrollToSection(id: string) {
   }
 }
 
+const COMPARISON_LEAD_KEY = 'csul_comparador_liberado';
+
 export default function App() {
   const [courses, setCourses] = useState<Course[]>(COURSES_CATALOG);
   const utm = useMemo(() => captureAndGetUtms(), []);
@@ -52,8 +54,28 @@ export default function App() {
     course: Course;
     source: string;
     customInterestLabel?: string;
-    intent?: 'valores' | 'ajuda';
+    intent?: 'valores' | 'ajuda' | 'comparar';
   } | null>(null);
+
+  // Comparação liberada nesta visita (só o primeiro nome fica guardado, na aba atual).
+  const [comparisonLead, setComparisonLead] = useState<{ name: string } | null>(() => {
+    try {
+      const raw = sessionStorage.getItem(COMPARISON_LEAD_KEY);
+      return raw ? (JSON.parse(raw) as { name: string }) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const handleComparisonLead = (lead: CapturedLead) => {
+    const value = { name: lead.name.trim().split(/\s+/)[0] || lead.name.trim() };
+    setComparisonLead(value);
+    try {
+      sessionStorage.setItem(COMPARISON_LEAD_KEY, JSON.stringify(value));
+    } catch {
+      // Sem sessionStorage (navegação privada): libera só até recarregar a página.
+    }
+  };
 
   /**
    * Abre o formulário de interesse antes do WhatsApp (bloco "Ainda está em dúvida?" e
@@ -137,7 +159,8 @@ export default function App() {
       origin: params.source,
       course_interest: params.courseInterest || 'not_defined',
     });
-    scrollToSection('contato-consultor');
+    // Atalho: abre o formulário direto (em vez de rolar até o bloco de contato) e segue para o WhatsApp.
+    openInterestModal(params.source === 'objection_orcamento' ? 'valores' : 'ajuda', params.source);
   };
 
   const handleSimpleConsultantClick = (source: string) => {
@@ -191,6 +214,16 @@ export default function App() {
           onOpenInterestModal={(course, source, customInterestLabel) =>
             setInterestPopupState({ course, source, customInterestLabel })
           }
+          isUnlocked={Boolean(comparisonLead)}
+          leadName={comparisonLead?.name}
+          onRequestUnlock={(cA, cB) =>
+            setInterestPopupState({
+              course: cA,
+              source: 'comparator_ver_mais',
+              intent: 'comparar',
+              customInterestLabel: `${cA.name} e ${cB.name}`,
+            })
+          }
           utm={utm}
           hasCompared={hasCompared}
         />
@@ -238,6 +271,7 @@ export default function App() {
         courseInterestLabel={interestPopupState?.customInterestLabel}
         source={interestPopupState?.source}
         intent={interestPopupState?.intent}
+        onLeadCaptured={handleComparisonLead}
         leadContext={leadContext}
         onClose={() => setInterestPopupState(null)}
       />

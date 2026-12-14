@@ -19,6 +19,8 @@ export type DataLayerEventName =
   | 'course_recommendation_view'
   | 'recommended_course_selected'
   | 'consultant_cta_click'
+  | 'comparator_unlock_click'
+  | 'comparator_enrollment_click'
   | 'whatsapp_click'
   | 'lead_form_start'
   | 'generate_lead';
