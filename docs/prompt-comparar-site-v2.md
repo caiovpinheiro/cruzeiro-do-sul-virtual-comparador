@@ -104,3 +104,11 @@ Curso B:
 | conhecimentos | lista de textos | `{ conhecimento, aplicacao }` (8–12) | "Conhecimento — aplicação profissional" |
 
 O tempo de resposta deve subir de ~20 s para ~25–35 s.
+
+## Grades curriculares (14/12/2026)
+- Fonte: `Grades_Curriculares_Lote_01..04.zip` (135 PDFs). Lidas com `pdftotext -raw`; em todas, a soma das disciplinas fecha com a carga horária total.
+- `server/data/grades-cursos.json`: grade de cada curso do banco (pelo `slug`), com estágio e disciplinas por semestre. 111 dos 115 cursos; sem grade: Zootecnia e as 3 Formações Pedagógicas. Educação Física guarda bacharelado e licenciatura.
+- `docs/estagio-cursos.csv`: a mesma informação em planilha, para conferência.
+- `server/courseGrades.ts`: lê o arquivo. O estágio da página vem sempre da grade (prevalece sobre a IA); o servidor envia ao N8N `estagio` e `disciplinasGrade` (sem extensão, acompanhamento de carreira, avaliações e estágio).
+- N8N (só `comparar_site`): o Preparar escreve "Estágio (grade oficial)" e "Disciplinas da grade"; o prompt manda copiar o estágio e escolher os conhecimentos entre as disciplinas.
+- Para atualizar: gerar de novo o JSON a partir das grades novas e publicar o site.

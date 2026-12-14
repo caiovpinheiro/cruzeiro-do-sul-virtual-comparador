@@ -5,7 +5,9 @@ import {
   mergeAiInsight,
   type CourseComparisonResponse,
 } from '../src/comparison/courseInsights.ts';
+import type { CourseInsight } from '../src/comparison/courseInsights.ts';
 import type { Course } from '../src/types/course.ts';
+import { estagioFromGrade, gradeSubjects } from './courseGrades.ts';
 
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions';
 const DEFAULT_MODEL = 'gpt-5.4-mini';
@@ -18,9 +20,19 @@ const CACHE_MAX = 300;
 // Mesma dupla de cursos devolve a mesma resposta por 24 h (custo e tempo da IA).
 const cache = new Map<string, { at: number; value: CourseComparisonResponse }>();
 
-// "v2": formato com áreas, perfil, afinidade e conhecimentos detalhados.
+// "v3": estágio e disciplinas vindos das grades curriculares oficiais.
 function cacheKey(a: Course, b: Course) {
-  return `v2|${a.id}|${b.id}`;
+  return `v3|${a.id}|${b.id}`;
+}
+
+/** O estágio é fato do curso: com grade oficial, ela prevalece sobre a IA e o catálogo. */
+function withGrade(insight: CourseInsight): CourseInsight {
+  const estagio = estagioFromGrade(insight.courseId);
+  return estagio ? { ...insight, estagioObrigatorio: estagio } : insight;
+}
+
+function withGrades(value: CourseComparisonResponse): CourseComparisonResponse {
+  return { ...value, courses: [withGrade(value.courses[0]), withGrade(value.courses[1])] };
 }
 
 function fromCache(key: string): CourseComparisonResponse | null {
@@ -42,7 +54,7 @@ function saveCache(key: string, value: CourseComparisonResponse) {
 }
 
 function catalogOnly(a: Course, b: Course): CourseComparisonResponse {
-  return { source: 'catalog', courses: [catalogInsight(a), catalogInsight(b)] };
+  return withGrades({ source: 'catalog', courses: [catalogInsight(a), catalogInsight(b)] });
 }
 
 /** Pede ao GPT os campos de mercado e perfil, em JSON no formato do schema (modo estrito). */
@@ -86,6 +98,9 @@ function n8nCourse(course: Course) {
     descricao: course.description,
     competencias: course.competencies,
     areasAtuacao: course.workAreas,
+    // Da grade curricular oficial (vazio quando o curso não tem grade).
+    estagio: estagioFromGrade(course.id) || '',
+    disciplinasGrade: gradeSubjects(course.id),
   };
 }
 
@@ -125,8 +140,9 @@ export async function compareCourses(a: Course, b: Course): Promise<CourseCompar
         source: 'ai',
         courses: [mergeAiInsight(a, parsed.cursoA), mergeAiInsight(b, parsed.cursoB)],
       };
-      saveCache(key, value);
-      return value;
+      const final = withGrades(value);
+      saveCache(key, final);
+      return final;
     } catch (error) {
       console.error('Falha na comparação pelo N8N.', error instanceof Error ? error.message : error);
     }
@@ -141,8 +157,9 @@ export async function compareCourses(a: Course, b: Course): Promise<CourseCompar
       source: 'ai',
       courses: [mergeAiInsight(a, parsed.cursoA), mergeAiInsight(b, parsed.cursoB)],
     };
-    saveCache(key, value);
-    return value;
+    const final = withGrades(value);
+    saveCache(key, final);
+    return final;
   } catch (error) {
     console.error('Falha na comparação por IA; usando o catálogo.', error instanceof Error ? error.message : error);
     return catalogOnly(a, b);
