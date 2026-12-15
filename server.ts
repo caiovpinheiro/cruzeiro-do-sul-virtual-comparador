@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { COURSES_CATALOG } from './src/data/courses.ts';
 import { compareCourses } from './server/courseComparison.ts';
 import { findCourse, getCourses, hasCourseDb } from './server/courseRepository.ts';
+import { courseImageHandler } from './server/courseImages.ts';
 
 dotenv.config();
 
@@ -61,6 +62,8 @@ async function createServer() {
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
   });
+
+  app.get('/api/curso-imagem/:slug', courseImageHandler);
 
   app.get('/api/courses', async (_req, res) => {
     // Banco do site de ofertas: só os cursos de graduação que estão à venda.

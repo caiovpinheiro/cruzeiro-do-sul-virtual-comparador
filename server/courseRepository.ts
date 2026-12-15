@@ -153,6 +153,20 @@ function officialUrl(row: CourseRow): string {
   return `${OFFICIAL_BASE_URL}${encodeURIComponent(row.slug)}/`;
 }
 
+// Endereço original (imgbb) de cada foto; o site recebe /api/curso-imagem/:slug no lugar.
+const imageSources = new Map<string, string>();
+
+export function getCourseImageSource(slug: string): string | undefined {
+  return imageSources.get(slug);
+}
+
+function courseImage(row: CourseRow): string {
+  const src = clean(row.imagem);
+  if (!/^https?:\/\//i.test(src)) return src;
+  imageSources.set(row.slug, src);
+  return `/api/curso-imagem/${encodeURIComponent(row.slug)}`;
+}
+
 export function rowToCourse(row: CourseRow, updatedAt: string): Course {
   const n = semesters(row.duracao);
   const aprendizados = Array.isArray(row.aprendizados) ? row.aprendizados : [];
@@ -177,7 +191,7 @@ export function rowToCourse(row: CourseRow, updatedAt: string): Course {
     idealStudentProfile: indicacoes.map((i) => clean(i?.description) || clean(i?.title)).filter(Boolean).join(' '),
     specializationPossibilities: [],
     formationFocusSummary: clean(row.meta_description) || description.slice(0, 200),
-    image: clean(row.imagem),
+    image: courseImage(row),
     imageAlt: clean(row.img_alt) || clean(row.titulo),
     officialUrl: officialUrl(row),
     commercialInfo: COMMERCIAL_CONSULTATION,
