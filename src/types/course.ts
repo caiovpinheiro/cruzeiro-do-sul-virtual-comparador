@@ -100,6 +100,16 @@ export interface UtmParams {
   utm_campaign?: string;
   utm_content?: string;
   utm_term?: string;
+  utm_id?: string;
+  /** IDs de clique de anúncios (Google, Meta, Microsoft) usados pelo CRM. */
+  gclid?: string;
+  gbraid?: string;
+  wbraid?: string;
+  fbclid?: string;
+  msclkid?: string;
+  /** Primeira página da visita (com a query) e de onde a pessoa veio. */
+  landing_page?: string;
+  referrer?: string;
 }
 
 export interface LeadContext {

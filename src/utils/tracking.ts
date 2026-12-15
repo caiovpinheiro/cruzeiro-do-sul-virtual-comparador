@@ -38,38 +38,55 @@ const PII_BLOCKED_KEYS = new Set([
   'address',
 ]);
 
+const TRACKED_PARAMS = [
+  'utm_source',
+  'utm_medium',
+  'utm_campaign',
+  'utm_content',
+  'utm_term',
+  'utm_id',
+  'gclid',
+  'gbraid',
+  'wbraid',
+  'fbclid',
+  'msclkid',
+] as const;
+
+/**
+ * Lê UTMs e IDs de clique da URL e guarda na sessão, junto com a página de entrada e o
+ * referrer da primeira visita. Na navegação seguinte (sem parâmetros) devolve o que foi salvo.
+ */
 export function captureAndGetUtms(): UtmParams {
   if (typeof window === 'undefined') return {};
 
-  const urlParams = new URLSearchParams(window.location.search);
-  const currentUtms: UtmParams = {
-    utm_source: urlParams.get('utm_source') || undefined,
-    utm_medium: urlParams.get('utm_medium') || undefined,
-    utm_campaign: urlParams.get('utm_campaign') || undefined,
-    utm_content: urlParams.get('utm_content') || undefined,
-    utm_term: urlParams.get('utm_term') || undefined,
-  };
-
-  const hasCurrent = Object.values(currentUtms).some(Boolean);
-  if (hasCurrent) {
-    try {
-      sessionStorage.setItem(UTM_STORAGE_KEY, JSON.stringify(currentUtms));
-    } catch {
-      // Ignore storage errors in restricted contexts
-    }
-    return currentUtms;
+  let saved: UtmParams = {};
+  try {
+    const raw = sessionStorage.getItem(UTM_STORAGE_KEY);
+    if (raw) saved = JSON.parse(raw) as UtmParams;
+  } catch {
+    // Ignore parse/storage errors
   }
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const current: UtmParams = {};
+  for (const key of TRACKED_PARAMS) {
+    const value = urlParams.get(key);
+    if (value) current[key] = value.slice(0, 300);
+  }
+
+  const hasCurrent = Object.keys(current).length > 0;
+  const result: UtmParams = hasCurrent ? current : { ...saved };
+  // Uma visita nova de campanha (com parâmetros) redefine a página de entrada e o referrer.
+  const firstVisit = hasCurrent || !saved.landing_page;
+  result.landing_page = firstVisit ? window.location.href.slice(0, 500) : saved.landing_page;
+  result.referrer = firstVisit ? (document.referrer || '').slice(0, 500) : saved.referrer;
 
   try {
-    const saved = sessionStorage.getItem(UTM_STORAGE_KEY);
-    if (saved) {
-      return JSON.parse(saved) as UtmParams;
-    }
+    sessionStorage.setItem(UTM_STORAGE_KEY, JSON.stringify(result));
   } catch {
-    // Ignore parse errors
+    // Ignore storage errors in restricted contexts
   }
-
-  return {};
+  return result;
 }
 
 function sanitizePayload(payload: Record<string, unknown>): Record<string, unknown> {

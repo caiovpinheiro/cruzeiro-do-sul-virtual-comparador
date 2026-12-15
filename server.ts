@@ -7,6 +7,7 @@ import { COURSES_CATALOG } from './src/data/courses.ts';
 import { compareCourses } from './server/courseComparison.ts';
 import { findCourse, getCourses, hasCourseDb } from './server/courseRepository.ts';
 import { courseImageHandler } from './server/courseImages.ts';
+import { sendLeadToN8n } from './server/leadWebhook.ts';
 
 dotenv.config();
 
@@ -179,6 +180,21 @@ async function createServer() {
       consentLgpd,
       context,
     };
+
+    // Automação da N8N que cria ou atualiza o lead no CRM (criacao_lead_preco_v3_csv).
+    // O envio não bloqueia a experiência: se falhar, o aluno segue normalmente.
+    const n8nLeadsUrl = process.env.N8N_LEADS_URL?.trim();
+    if (n8nLeadsUrl && isAllowedExternalUrl(n8nLeadsUrl)) {
+      const result = await sendLeadToN8n(n8nLeadsUrl, {
+        name,
+        whatsappDigits,
+        email,
+        courseInterest: leadRecord.courseInterest,
+        context,
+        userAgent: req.get('user-agent'),
+      });
+      leadRecord.context = { ...context, crm: result };
+    }
 
     const crmWebhookUrl = process.env.CRM_WEBHOOK_URL?.trim();
     const crmToken = process.env.CRM_API_TOKEN?.trim();
