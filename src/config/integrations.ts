@@ -12,7 +12,8 @@ export const INTEGRATIONS_CONFIG = {
     compare: '/api/comparar',
   },
   analytics: {
-    gtmId: (import.meta.env.VITE_GTM_ID as string | undefined) || '',
+    // GTM da Eduit; o snippet está no index.html. GA4, Google Ads e Meta são configurados dentro do GTM.
+    gtmId: (import.meta.env.VITE_GTM_ID as string | undefined) || 'GTM-5ZBC2WZ',
     ga4Id: (import.meta.env.VITE_GA4_ID as string | undefined) || '',
     googleAdsId: (import.meta.env.VITE_GOOGLE_ADS_ID as string | undefined) || '',
     metaPixelId: (import.meta.env.VITE_META_PIXEL_ID as string | undefined) || '',
